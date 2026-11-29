@@ -386,7 +386,10 @@ public class AkwaPayController {
                     .exchangeToMono(resp -> resp.bodyToMono(Map.class)
                             .defaultIfEmpty(new HashMap<String, Object>())
                             .map(parsed -> Map.entry(resp.statusCode().value(), (Map<String, Object>) parsed)))
-                    .timeout(akwapayTimeout)
+                    // Same 60s leash as intent creation: the ShinobiPay API
+                    // cold-starts for ~60s, and verify is one-shot (no
+                    // retry — quota), so waiting beats failing.
+                    .timeout(akwapayCreateTimeout)
                     .block();
         } catch (Exception ex) {
             log.warn("verifyDeposit: ShinobiPay verify unreachable for userId='{}' network='{}': {}",
