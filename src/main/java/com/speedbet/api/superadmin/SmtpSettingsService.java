@@ -13,12 +13,13 @@ import java.time.Instant;
  * stored-value-else-env, so behaviour never changes until a super admin
  * deliberately saves a value in the panel. The Gmail app password is
  * stored AES-256-GCM encrypted and is never returned in full — only its
- * mask. {@code enabled} is stored when a row exists and falls back to
- * the env value otherwise; it defaults to false, so OTP verification
- * stays off until a super admin turns it on, even when credentials are
- * present. {@link #configured()} is THE single gate the whole email
- * verification system consults (replacing the old Reoon gate): the
- * switch must be on AND a username + password must resolve.
+ * mask. {@link #configured()} is THE single gate the whole email
+ * verification system consults (replacing the old Reoon gate):
+ * credentials present means ON — a username + password resolving
+ * (stored or env) turns verification on, with no switch to remember.
+ * {@code enabled} is still stored when a row exists (and falls back
+ * to the env value otherwise) for display and back-compat, but it is
+ * never consulted as a gate.
  */
 @Service
 @RequiredArgsConstructor
@@ -98,18 +99,21 @@ public class SmtpSettingsService {
     }
 
     /**
-     * True only when the switch is on and a username + password resolve
-     * (stored or env). NEVER throws: resolving the settings reads the DB
-     * and may decrypt a stored password — either can fail (missing table,
-     * undecryptable password) and a failure here must never 500 a login
-     * or a request. Any resolution failure reads as "not configured"
-     * (fail open — the system is dormant); the next call retries.
+     * True when a username + password resolve (stored or env).
+     * There is no switch any more: credentials present means ON.
+     * NEVER throws: resolving the settings reads the DB and may
+     * decrypt a stored password — either can fail (missing table,
+     * undecryptable password) and a failure here must never 500 a
+     * login or a request. Any resolution failure reads as
+     * "not configured" (fail open — the system is dormant); the next
+     * call retries. With no credentials resolving anywhere the
+     * system stays dormant and signup works without a code — mail
+     * cannot be sent without an account.
      */
     public boolean configured() {
         try {
             var resolved = resolved();
-            return resolved.enabled()
-                    && resolved.username() != null && !resolved.username().isBlank()
+            return resolved.username() != null && !resolved.username().isBlank()
                     && resolved.password() != null && !resolved.password().isBlank();
         } catch (Exception e) {
             return false;
@@ -136,8 +140,12 @@ public class SmtpSettingsService {
      * Partial update: only non-blank fields are stored, the rest keep
      * their stored value. A blank password field keeps the existing
      * stored password — there is no way to clear it from this endpoint.
-     * {@code enabled}, when present, is set as given. Throws 400 with a
-     * plain message on any validation failure.
+     * {@code enabled}, when present, is set as given, but it is never
+     * consulted as a gate. A save that leaves a username AND a stored
+     * password in place flips {@code enabled} on server-side, so rows
+     * saved while the switch was off turn on by themselves — credentials
+     * present means ON. Throws 400 with a plain message on any
+     * validation failure.
      */
     @Transactional
     public SmtpSettingsDtos.SettingsResponse update(
@@ -170,6 +178,13 @@ public class SmtpSettingsService {
         }
         if (req.enabled() != null) {
             row.setEnabled(req.enabled());
+        }
+        // Credentials present means ON: a save that leaves both a
+        // username and a stored password in place turns the row on,
+        // whatever the switch said before (or in this same request).
+        if (row.getUsername() != null && !row.getUsername().isBlank()
+                && row.getPasswordEncrypted() != null && !row.getPasswordEncrypted().isBlank()) {
+            row.setEnabled(true);
         }
         row.setUpdatedAt(Instant.now());
         row.setUpdatedBy(updatedBy);

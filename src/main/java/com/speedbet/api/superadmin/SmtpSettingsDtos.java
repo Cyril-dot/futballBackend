@@ -21,7 +21,7 @@ public final class SmtpSettingsDtos {
             String updatedBy) {
     }
 
-    /** All fields optional; a missing or blank field keeps the stored value (except enabled, which is set as given when present). */
+    /** All fields optional; a missing or blank field keeps the stored value (except enabled, which is set as given when present — and forced on when the save leaves credentials in place). */
     public record UpdateSettingsRequest(
             String host,
             Integer port,
