@@ -55,7 +55,7 @@ class EmailOtpSmtpFailureMappingTest {
         Map<Object, Exception> failed = Map.of(new Object(),
                 new ConnectException("Connection refused"));
         var failure = EmailOtpService.mapSmtpFailure(
-                new MailSendException("failed to send", failed));
+                new MailSendException(failed));
         assertThat(failure.code()).isEqualTo("SMTP_UNREACHABLE");
         assertThat(failure.message()).contains("Could not reach Gmail");
     }
