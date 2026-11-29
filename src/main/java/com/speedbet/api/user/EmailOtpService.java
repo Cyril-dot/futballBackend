@@ -2,7 +2,6 @@ package com.speedbet.api.user;
 
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.superadmin.SmtpSettingsService;
-import com.sun.mail.util.MailConnectException;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -392,9 +391,10 @@ public class EmailOtpService {
      * JavaMailSenderImpl wraps the transport exception in a
      * MailSendException, so the outer type alone never proves the cause:
      * the whole cause chain is walked, plus every failed message the
-     * MailSendException carries. The real connect failure is
-     * com.sun.mail.util.MailConnectException (Jakarta Mail / Angus)
-     * with a java.net cause underneath it.
+     * MailSendException carries. The real connect failure is the mail
+     * implementation's MailConnectException (Jakarta Mail / Angus —
+     * matched by name below, its package differs by version) with a
+     * java.net cause underneath it.
      */
     private static boolean hasConnectFailure(Exception e) {
         if (hasConnectFailureInChain(e)) return true;
@@ -408,15 +408,30 @@ public class EmailOtpService {
 
     private static boolean hasConnectFailureInChain(Throwable t) {
         while (t != null) {
-            if (t instanceof MailConnectException
+            // No import of the mail implementation's connect-failure type:
+            // its package moved between JavaMail (com.sun.mail.util) and
+            // Jakarta Mail / Angus (org.eclipse.angus.mail.util), so it is
+            // matched by simple name, plus the JDK causes underneath it
+            // and the transport's own wording.
+            if ("MailConnectException".equals(t.getClass().getSimpleName())
                     || t instanceof java.net.ConnectException
                     || t instanceof java.net.SocketTimeoutException
-                    || t instanceof java.net.UnknownHostException) {
+                    || t instanceof java.net.UnknownHostException
+                    || isConnectFailureMessage(t.getMessage())) {
                 return true;
             }
             t = t.getCause();
         }
         return false;
+    }
+
+    private static boolean isConnectFailureMessage(String message) {
+        if (message == null) return false;
+        String m = message.toLowerCase(Locale.ROOT);
+        return m.contains("couldn't connect to host")
+                || m.contains("connection refused")
+                || m.contains("connection timed out")
+                || m.contains("unknown host");
     }
 
     /** The exception + cause chain as one lowercased text block, for the code scan in {@link #mapSmtpFailure}. */

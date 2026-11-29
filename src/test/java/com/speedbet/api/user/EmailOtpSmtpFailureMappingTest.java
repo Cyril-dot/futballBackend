@@ -1,7 +1,6 @@
 package com.speedbet.api.user;
 
-import com.sun.mail.util.MailConnectException;
-import com.sun.mail.util.SocketConnectException;
+import jakarta.mail.MessagingException;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
@@ -17,6 +16,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * are three different outcomes — they must never collapse into one
  * generic reason. The mapping is a pure function, so it is tested
  * without a mail server.
+ *
+ * The unreachable cases are built only from classes that exist on this
+ * classpath (jakarta.mail + the JDK): the mail implementation's own
+ * connect-failure type is never imported — its package moved between
+ * JavaMail (com.sun.mail.util) and Jakarta Mail / Angus
+ * (org.eclipse.angus.mail.util), and importing either one breaks the
+ * build on the other.
  */
 class EmailOtpSmtpFailureMappingTest {
 
@@ -39,9 +45,7 @@ class EmailOtpSmtpFailureMappingTest {
     void unreachableHostMapsToUnreachable() {
         var failure = EmailOtpService.mapSmtpFailure(
                 new MailSendException("failed to send",
-                        new MailConnectException(new SocketConnectException(
-                                "Connection refused", new ConnectException("Connection refused"),
-                                "smtp.gmail.com", 587, 10000))));
+                        new MessagingException("Couldn't connect to host, port: smtp.gmail.com, 587")));
         assertThat(failure.code()).isEqualTo("SMTP_UNREACHABLE");
         assertThat(failure.message()).contains("Could not reach Gmail");
     }
@@ -49,9 +53,7 @@ class EmailOtpSmtpFailureMappingTest {
     @Test
     void unreachableInFailedMessagesMapMapsToUnreachable() {
         Map<Object, Exception> failed = Map.of(new Object(),
-                new MailConnectException(new SocketConnectException(
-                        "Connection refused", new ConnectException("Connection refused"),
-                        "smtp.gmail.com", 587, 10000)));
+                new ConnectException("Connection refused"));
         var failure = EmailOtpService.mapSmtpFailure(
                 new MailSendException("failed to send", failed));
         assertThat(failure.code()).isEqualTo("SMTP_UNREACHABLE");
@@ -63,9 +65,7 @@ class EmailOtpSmtpFailureMappingTest {
         var auth = EmailOtpService.mapSmtpFailure(
                 new MailAuthenticationException("535-5.7.8 Username and Password not accepted"));
         var unreachable = EmailOtpService.mapSmtpFailure(
-                new MailConnectException(new SocketConnectException(
-                        "Connection refused", new ConnectException("Connection refused"),
-                        "smtp.gmail.com", 587, 10000)));
+                new ConnectException("Connection refused"));
         assertThat(auth.code()).isNotEqualTo(unreachable.code());
     }
 
