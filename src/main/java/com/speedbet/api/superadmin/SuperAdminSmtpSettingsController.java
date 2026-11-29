@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 /**
  * Super-admin SMTP settings (secured by the /api/super-admin/**
- * rule, same as the Reoon / AlphaPay / Payteller settings
+ * rule, same as the Reoon / AlphaPay settings
  * controllers). The super admin sets the Gmail SMTP credentials here
  * — host, port, Gmail address, the 16-character app password and the
  * from address — plus the enabled switch that turns OTP verification

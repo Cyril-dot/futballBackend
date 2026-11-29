@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * Singleton settings row for Reoon Email Verifier (one row, fixed id —
- * mirrors the AlphaPaySettings / PaytellerSettings pattern). The API key
+ * mirrors the AlphaPaySettings pattern). The API key
  * is stored AES-256-GCM encrypted (see ReoonSettingsCrypto). A missing
  * row — or a blank key — reads exactly as before: the Railway env values
  * (app.reoon.*) are the fallback. {@code enabled} defaults to false —

@@ -11,7 +11,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * AES-256-GCM encryption for the stored Gmail app password. Same pattern
- * as ReoonSettingsCrypto / AlphaPaySettingsCrypto / PaytellerSettingsCrypto,
+ * as ReoonSettingsCrypto / AlphaPaySettingsCrypto,
  * with its OWN key-derivation prefix so the SMTP password never shares
  * an encryption key with any other stored secret.
  *

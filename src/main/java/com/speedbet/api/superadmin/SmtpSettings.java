@@ -9,7 +9,7 @@ import java.util.UUID;
 /**
  * Singleton settings row for the Gmail SMTP sender used by the MSport
  * email-OTP verification flow (one row, fixed id — mirrors the
- * ReoonSettings / AlphaPaySettings / PaytellerSettings pattern). The
+ * ReoonSettings / AlphaPaySettings pattern). The
  * 16-character Gmail app password is stored AES-256-GCM encrypted
  * (see SmtpSettingsCrypto). A missing row — or a blank username /
  * password — reads exactly as before: the Railway env values

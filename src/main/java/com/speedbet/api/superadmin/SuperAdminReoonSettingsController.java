@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 /**
  * Super-admin Reoon settings (secured by the /api/super-admin/**
- * rule, same as the AlphaPay / Payteller settings controllers).
+ * rule, same as the AlphaPay settings controller).
  * GET /api/super-admin/settings/reoon — current settings, key masked.
  * PUT /api/super-admin/settings/reoon — save the API key and/or the
  * enabled switch; a missing or blank key keeps its stored value, except

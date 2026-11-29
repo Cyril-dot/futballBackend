@@ -11,7 +11,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * AES-256-GCM encryption for the stored Reoon API key. Same pattern as
- * AlphaPaySettingsCrypto / PaytellerSettingsCrypto, with its own
+ * AlphaPaySettingsCrypto, with its own
  * key-derivation prefix so the gateways never share an encryption key.
  *
  * The encryption key is SHA-256("reoon-settings-v1:" + app.jwt.secret) —
