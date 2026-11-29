@@ -8,11 +8,11 @@ import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.lang.NonNull;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -88,11 +88,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         && user.getRole() == UserRole.USER
                         && !req.getRequestURI().startsWith("/api/auth/")
                         && MsportOrigin.isMsport(req)) {
-                    var cookie = new Cookie("refreshToken", "");
-                    cookie.setHttpOnly(true);
-                    cookie.setPath("/api/auth/refresh");
-                    cookie.setMaxAge(0);
-                    res.addCookie(cookie);
+                    // Clear with the same SameSite=None; Secure attributes
+                    // the cookie was set with, or the browser ignores it.
+                    res.addHeader("Set-Cookie", ResponseCookie.from("refreshToken", "")
+                            .httpOnly(true).secure(true).sameSite("None").path("/api/auth/refresh").maxAge(0).build().toString());
                     res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     res.setContentType("application/json");
                     // The 24h change-or-ban notice: the account's verification
@@ -125,11 +124,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         && user.getRole() == UserRole.USER
                         && !req.getRequestURI().startsWith("/api/auth/")
                         && MsportOrigin.isMsport(req)) {
-                    var cookie = new Cookie("refreshToken", "");
-                    cookie.setHttpOnly(true);
-                    cookie.setPath("/api/auth/refresh");
-                    cookie.setMaxAge(0);
-                    res.addCookie(cookie);
+                    // Clear with the same SameSite=None; Secure attributes
+                    // the cookie was set with, or the browser ignores it.
+                    res.addHeader("Set-Cookie", ResponseCookie.from("refreshToken", "")
+                            .httpOnly(true).secure(true).sameSite("None").path("/api/auth/refresh").maxAge(0).build().toString());
                     res.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     res.setContentType("application/json");
                     res.getWriter().write("{\"success\":false,\"message\":\"Your account is blocked because your email was not verified within 24 hours. Verify your email to restore access.\",\"code\":\"ACCOUNT_BLOCKED\"}");

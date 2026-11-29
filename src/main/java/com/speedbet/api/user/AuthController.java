@@ -15,12 +15,14 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Map;
@@ -692,11 +694,20 @@ public class AuthController {
         var accessToken = jwtService.generateAccessToken(user, claims);
         var refreshToken = jwtService.generateRefreshToken(user);
 
-        var cookie = new Cookie("refreshToken", refreshToken);
-        cookie.setHttpOnly(true);
-        cookie.setPath("/api/auth/refresh");
-        cookie.setMaxAge(refreshExpiryDays * 24 * 60 * 60);
-        res.addCookie(cookie);
+        var cookie = ResponseCookie.from("refreshToken", refreshToken)
+                .httpOnly(true)
+                // Cross-site frontend (megasportst.com → onrender.com):
+                // the browser only sends this cookie on fetch calls when
+                // it is SameSite=None; Secure. A plain Cookie defaults to
+                // Lax and is never sent cross-site, so silent refresh
+                // could never work — every expired session logged the
+                // user out instead of refreshing.
+                .secure(true)
+                .sameSite("None")
+                .path("/api/auth/refresh")
+                .maxAge(Duration.ofDays(refreshExpiryDays))
+                .build();
+        res.addHeader("Set-Cookie", cookie.toString());
 
         return new AuthDtos.AuthResponse(accessToken, AuthDtos.UserDto.from(user));
     }
@@ -715,10 +726,15 @@ public class AuthController {
     }
 
     private void clearRefreshCookie(HttpServletResponse res) {
-        var cookie = new Cookie("refreshToken", "");
-        cookie.setHttpOnly(true);
-        cookie.setPath("/api/auth/refresh");
-        cookie.setMaxAge(0);
-        res.addCookie(cookie);
+        // Clear with the same attributes the cookie was set with, or the
+        // browser ignores the clear and the stale cookie lingers.
+        var cookie = ResponseCookie.from("refreshToken", "")
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("None")
+                .path("/api/auth/refresh")
+                .maxAge(0)
+                .build();
+        res.addHeader("Set-Cookie", cookie.toString());
     }
 }
