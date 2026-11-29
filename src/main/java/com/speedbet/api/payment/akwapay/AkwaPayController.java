@@ -2,6 +2,7 @@ package com.speedbet.api.payment.akwapay;
 
 import com.speedbet.api.chat.AdminUpgradeChatService;
 import com.speedbet.api.common.ApiException;
+import com.speedbet.api.superadmin.AkwaPaySettingsService;
 import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.common.ApiResponse;
 import com.speedbet.api.referral.ReferralService;
@@ -81,11 +82,13 @@ import java.util.UUID;
  *      153.75 to the player).
  *
  *   5. CREDENTIALS LIVE AND DIE WITH THE SHINOBIPAY MERCHANT. The API key
- *      (AKWAPAY_SECRET_KEY) and webhook secret (AKWAPAY_WEBHOOK_SECRET)
- *      belong to a merchant account + a registered webhook endpoint inside
- *      ShinobiPay. If that merchant or endpoint is ever deleted/recreated,
- *      BOTH Railway env vars must be rotated to the new values or every
- *      deposit fails (401 on create, bad signature on webhooks).
+ *      and webhook secret belong to a merchant account + a registered
+ *      webhook endpoint inside ShinobiPay, and are set in the super
+ *      admin panel (stored encrypted, Railway env is the fallback) via
+ *      AkwaPaySettingsService — a key saved in the panel takes effect
+ *      without a restart. If that merchant or endpoint is ever
+ *      deleted/recreated, BOTH values must be rotated to the new ones
+ *      or every deposit fails (401 on create, bad signature on webhooks).
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * REFERENCE FORMAT — HYPHENS NOT UNDERSCORES
@@ -190,10 +193,8 @@ public class AkwaPayController {
     private final WebClient.Builder              webClientBuilder;
     private final ObjectMapper                   objectMapper;
     private final PlatformSettingsService platformSettings;
+    private final AkwaPaySettingsService  akwaPaySettings;
 
-    @Value("${app.akwapay.secret-key}")              private String     secretKey;
-    @Value("${app.akwapay.webhook-secret}")          private String     webhookSecret;
-    @Value("${app.akwapay.base-url}")                private String     baseUrl;
     @Value("${app.platform.frontend-url}")           private String     frontendUrl;
 
     /** Min deposit from the super-admin platform amounts (env default lives in the settings service). */
@@ -360,7 +361,11 @@ public class AkwaPayController {
                 .multiply(BigDecimal.valueOf(100), MathContext.DECIMAL64)
                 .intValue();
 
-        if (secretKey == null || secretKey.isBlank() || baseUrl == null || baseUrl.isBlank()) {
+        // Resolve fresh on every call: a key saved in the panel minutes
+        // ago applies immediately, with no restart. Never call ShinobiPay
+        // with an empty bearer <redacted> — fail closed instead.
+        var cfg = akwaPaySettings.resolved();
+        if (cfg.secretKey() == null || cfg.secretKey().isBlank() || cfg.baseUrl() == null || cfg.baseUrl().isBlank()) {
             log.warn("verifyDeposit: ShinobiPay secret/base-url not configured for userId='{}'", user.getId());
             return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
                     "not_configured", "Number verification is not available on this site right now.")));
@@ -374,8 +379,8 @@ public class AkwaPayController {
         Map.Entry<Integer, Map<String, Object>> exchange;
         try {
             exchange = webClientBuilder.build()
-                    .post().uri(baseUrl + "/verify-number")
-                    .header("Authorization", "Bearer " + secretKey)
+                    .post().uri(cfg.baseUrl() + "/verify-number")
+                    .header("Authorization", "Bearer " + cfg.secretKey())
                     .header("Content-Type", "application/json")
                     .bodyValue(body)
                     .exchangeToMono(resp -> resp.bodyToMono(Map.class)
@@ -517,10 +522,11 @@ public class AkwaPayController {
             @AuthenticationPrincipal User user,
             @PathVariable String intentId) {
 
+        var cfg = akwaPaySettings.resolved();
         @SuppressWarnings("unchecked")
         var result = (Map<String, Object>) webClientBuilder.build()
-                .get().uri(baseUrl + "/payment_intents/" + intentId)
-                .header("Authorization", "Bearer " + secretKey)
+                .get().uri(cfg.baseUrl() + "/payment_intents/" + intentId)
+                .header("Authorization", "Bearer " + cfg.secretKey())
                 .retrieve()
                 .onStatus(
                         s -> s.isError(),
@@ -557,7 +563,7 @@ public class AkwaPayController {
 
         log.info("submitOtp: userId='{}' intent='{}'", user.getId(), intentId);
 
-        var akwapayRoot = baseUrl.replaceAll("/v1.*$", "");
+        var akwapayRoot = akwaPaySettings.resolved().baseUrl().replaceAll("/v1.*$", "");
 
         URI validateUri = UriComponentsBuilder
                 .fromUriString(akwapayRoot + "/v1/checkout/" + intentId + "/validate")
@@ -879,9 +885,13 @@ public class AkwaPayController {
 
         var idempotencyKey = UUID.randomUUID().toString();
 
+        // Resolve fresh on every call: a key saved in the panel minutes
+        // ago applies immediately, with no restart.
+        var cfg = akwaPaySettings.resolved();
+
         var result = (Map<String, Object>) webClientBuilder.build()
-                .post().uri(baseUrl + "/payment_intents")
-                .header("Authorization",   "Bearer " + secretKey)
+                .post().uri(cfg.baseUrl() + "/payment_intents")
+                .header("Authorization",   "Bearer " + cfg.secretKey())
                 .header("Idempotency-Key", idempotencyKey)
                 .header("Content-Type",    "application/json")
                 .bodyValue(body)
@@ -1032,8 +1042,12 @@ public class AkwaPayController {
                 return false;
             }
 
+            // An empty secret can never validate a signature — fail closed.
+            String secret = akwaPaySettings.resolved().webhookSecret();
+            if (secret == null || secret.isBlank()) return false;
+
             var mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             mac.update((timestamp + ".").getBytes(StandardCharsets.UTF_8));
             mac.update(rawBody);
 
