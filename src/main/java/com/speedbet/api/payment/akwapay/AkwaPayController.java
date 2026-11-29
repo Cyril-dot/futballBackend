@@ -317,16 +317,15 @@ public class AkwaPayController {
      *   verified=true  → account_name, can_prompt=true, amount block —
      *                    show "You're paying {total_display} to
      *                    {account_name}. Confirm?" and call init on confirm.
-     *   verified=false, reason=no_account → do NOT init; the number holds
-     *                    no MoMo account on that network — tell the
-     *                    customer to check their number.
-     *   verified=false, reason=unavailable → the check itself could not
-     *                    run (ShinobiPay 502 / unreachable / malformed);
-     *                    do NOT prompt blind — tell the customer to wait
-     *                    and retry later.
-     *   verified=false, reason=not_configured → this deployment has no
-     *                    ShinobiPay secret configured; do NOT init.
-     *   verified=false, reason=error → any other upstream failure.
+     *   verified=true, reason=proceed_without_check → the name/number
+     *                    check could not run (ShinobiPay 502 / unreachable /
+     *                    malformed / not configured) or the number came back
+     *                    as no_account — the check is advisory-only and
+     *                    NEVER blocks (owner order 2026-11-29: the payment
+     *                    goes through with or without name/number checking).
+     *                    account_name and amount are null; the frontend
+     *                    shows the confirm without a name and calls init —
+     *                    the prompt itself is the final check.
      * Bad input (missing/invalid amount or phone, unresolvable network,
      * below-minimum amount) → 400, same rules as initDeposit.
      * No automatic retry: each verification is a provider call against
@@ -367,8 +366,7 @@ public class AkwaPayController {
         var cfg = akwaPaySettings.resolved();
         if (cfg.secretKey() == null || cfg.secretKey().isBlank() || cfg.baseUrl() == null || cfg.baseUrl().isBlank()) {
             log.warn("verifyDeposit: ShinobiPay secret/base-url not configured for userId='{}'", user.getId());
-            return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                    "not_configured", "Number verification is not available on this site right now.")));
+            return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
         }
 
         var body = new HashMap<String, Object>();
@@ -394,13 +392,11 @@ public class AkwaPayController {
         } catch (Exception ex) {
             log.warn("verifyDeposit: ShinobiPay verify unreachable for userId='{}' network='{}': {}",
                     user.getId(), network, ex.getMessage());
-            return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                    "unavailable", "The check could not run — wait a few minutes and try again. No prompt has been sent.")));
+            return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
         }
 
         if (exchange == null) {
-            return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                    "unavailable", "The check could not run — wait a few minutes and try again. No prompt has been sent.")));
+            return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
         }
 
         int status = exchange.getKey();
@@ -408,14 +404,12 @@ public class AkwaPayController {
 
         if (status == 502) {
             log.warn("verifyDeposit: ShinobiPay verify 502 for userId='{}' network='{}'", user.getId(), network);
-            return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                    "unavailable", "The check could not run — wait a few minutes and try again. No prompt has been sent.")));
+            return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
         }
 
         if (status < 200 || status >= 300) {
             log.warn("verifyDeposit: ShinobiPay verify status={} for userId='{}' network='{}'", status, user.getId(), network);
-            return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                    "error", "Number verification is not available right now. Please try again shortly.")));
+            return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
         }
 
         Object verifiedFlag = up.get("verified");
@@ -436,26 +430,31 @@ public class AkwaPayController {
 
         if (Boolean.FALSE.equals(verifiedFlag)) {
             log.info("verifyDeposit: no_account userId='{}' network='{}'", user.getId(), network);
-            return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                    "no_account", "This number has no MoMo account on " + network + ". Check the number and try again.")));
+            return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
         }
 
         log.warn("verifyDeposit: malformed ShinobiPay verify body for userId='{}' network='{}'", user.getId(), network);
-        return ResponseEntity.ok(ApiResponse.ok(notVerified(phone, network,
-                "unavailable", "The check could not run — wait a few minutes and try again. No prompt has been sent.")));
+        return ResponseEntity.ok(ApiResponse.ok(proceedWithoutCheck(phone, network)));
     }
 
-    private Map<String, Object> notVerified(String phone, String network,
-                                             String reason, String message) {
+    /**
+     * Fail-open response (owner order 2026-11-29): the name/number check is
+     * advisory-only and never blocks a payment. The frontend's verified=true
+     * branch shows the confirm (no name, no provider total) and calls init —
+     * the prompt itself is the final check. Reason is a single value so no
+     * frontend can branch on it to block; the underlying cause is already
+     * in the server logs at the call site.
+     */
+    private Map<String, Object> proceedWithoutCheck(String phone, String network) {
         var out = new HashMap<String, Object>();
-        out.put("verified", false);
+        out.put("verified", true);
         out.put("account_name", null);
-        out.put("can_prompt", false);
+        out.put("can_prompt", true);
         out.put("phone", phone);
         out.put("network", network);
         out.put("amount", null);
-        out.put("reason", reason);
-        out.put("message", message);
+        out.put("reason", "proceed_without_check");
+        out.put("message", null);
         return out;
     }
 
