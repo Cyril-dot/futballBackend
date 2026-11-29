@@ -22,11 +22,10 @@ import java.util.Map;
  * — only their masks. The API base URL is not stored; it stays on its
  * env default (https://akwapayapi.onrender.com/v1).
  *
- * The webhook URL this backend listens on is fixed for this host
- * (b049): https://futballbackend-production-b049.up.railway.app/api/webhooks/akwapay
- * — it is returned in the masked view so the panel can show a copyable
- * line, and it is the URL the webhook secret must be registered under
- * in the ShinobiPay dashboard.
+ * The webhook URL this backend listens on comes from BACKEND_PUBLIC_URL
+ * (app.platform.backend-public-url) — it is returned in the masked view
+ * so the panel can show a copyable line, and it is the URL the webhook
+ * secret must be registered under in the ShinobiPay dashboard.
  */
 @Slf4j
 @Service
@@ -34,8 +33,9 @@ import java.util.Map;
 public class AkwaPaySettingsService {
 
     public static final String DEFAULT_BASE_URL = "https://akwapayapi.onrender.com/v1";
-    public static final String WEBHOOK_URL =
-            "https://futballbackend-production-b049.up.railway.app/api/webhooks/akwapay";
+    /** Fallback only — the live value comes from BACKEND_PUBLIC_URL. */
+    public static final String DEFAULT_WEBHOOK_URL =
+            "https://futballbackend-903j.onrender.com/api/webhooks/akwapay";
 
     private static final Duration TEST_CONNECTION_TIMEOUT = Duration.ofSeconds(15);
 
@@ -53,8 +53,19 @@ public class AkwaPaySettingsService {
     @Value("${app.akwapay.base-url:https://akwapayapi.onrender.com/v1}")
     private String envBaseUrl;
 
+    @Value("${app.platform.backend-public-url:}")
+    private String backendPublicUrl;
+
     @Value("${app.jwt.secret:}")
     private String jwtSecret;
+
+    /** The webhook URL this backend listens on, from BACKEND_PUBLIC_URL. */
+    public String webhookUrl() {
+        String base = backendPublicUrl == null ? "" : backendPublicUrl.trim();
+        if (base.isBlank()) return DEFAULT_WEBHOOK_URL;
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        return base + "/api/webhooks/akwapay";
+    }
 
     /** One resolved snapshot: both secrets plus where each came from. */
     public record Resolved(
@@ -102,7 +113,7 @@ public class AkwaPaySettingsService {
         return new Resolved(
                 secretKey, secretKeySource,
                 webhookSecret, webhookSecretSource,
-                baseUrl, WEBHOOK_URL,
+                baseUrl, webhookUrl(),
                 row == null ? null : row.getUpdatedAt(),
                 row == null ? null : row.getUpdatedBy());
     }
