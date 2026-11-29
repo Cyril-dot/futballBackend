@@ -3,7 +3,7 @@ package com.speedbet.api.user;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.ApiResponse;
 import com.speedbet.api.common.MsportOrigin;
-import com.speedbet.api.config.EmailService;
+import com.speedbet.api.config.SmtpMailService;
 import com.speedbet.api.referral.ReferralService;
 import com.speedbet.api.security.JwtService;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -41,7 +41,7 @@ public class AuthController {
     private final JwtService jwtService;
     private final AuthenticationManager authManager;
     private final ReferralService referralService;
-    private final EmailService emailService;
+    private final SmtpMailService smtpMailService;
     private final ReoonEmailService reoonEmailService;
     private final EmailOtpService emailOtpService;
 
@@ -472,48 +472,6 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(new VerifyOtpResponse(true, null)));
     }
 
-    @PostMapping("/send-verification")
-    public ResponseEntity<ApiResponse<Map<String, String>>> sendVerificationEmail(
-            HttpServletRequest httpReq,
-            @RequestBody Map<String, String> req) {
-        var email = req.get("email");
-        if (email == null) throw ApiException.badRequest("Email is required");
-
-        var user = userService.getByEmail(email);
-        if (user.isEmailVerified()) throw ApiException.badRequest("Email already verified");
-
-        // MSport only: never send a verification mail to an address Reoon
-        // says is fake/disposable — flag the account instead and refuse.
-        // An already-flagged account gets the same refusal. Other skins
-        // keep today's behaviour (no Reoon call, mail is sent).
-        if (MsportOrigin.isMsport(httpReq)) {
-            if (user.isEmailInvalid()) {
-                throw ApiException.badRequest("EMAIL_INVALID",
-                        "Your email address is invalid. Please update it to a valid email address.");
-            }
-            if (reoonEmailService.configured()) {
-                var result = reoonEmailService.check(email.trim());
-                if (!result.valid()) {
-                    user.setEmailInvalid(true);
-                    // Remember the check ran, so a later login doesn't re-check.
-                    user.setEmailReoonChecked(true);
-                    userService.save(user);
-                    log.info("send-verification: email '{}' flagged invalid by Reoon (status='{}')", email, result.status());
-                    throw ApiException.badRequest("EMAIL_INVALID",
-                            result.reason() != null ? result.reason() : "Your email address is invalid. Please update it to a valid email address.");
-                }
-            }
-        }
-
-        var token = UUID.randomUUID().toString();
-        user.setVerificationToken(token);
-        userService.save(user);
-
-        emailService.sendVerificationEmail(user.getEmail(), user.getFirstName(), user.getId(), token);
-        log.info("send-verification: email sent to '{}'", email);
-        return ResponseEntity.ok(ApiResponse.ok(Map.of("message", "Verification email sent")));
-    }
-
     /**
      * POST /api/auth/validate-email {email} — public, MSport signup uses
      * it before register. Calls Reoon when configured; when it is not,
@@ -617,45 +575,6 @@ public class AuthController {
                 new VerifyEmailNowResponse(false, true, power.reason())));
     }
 
-    @PostMapping("/verify-email")
-    public ResponseEntity<ApiResponse<Map<String, String>>> verifyEmail(
-            @RequestBody Map<String, String> req) {
-        var token = req.get("token");
-        var userId = req.get("userId");
-        if (token == null || userId == null) throw ApiException.badRequest("Token and userId are required");
-
-        var user = userService.getById(UUID.fromString(userId));
-        if (!token.equals(user.getVerificationToken())) throw ApiException.badRequest("Invalid verification token");
-
-        // Email-update flow: the link went to the NEW address, so applying
-        // it verifies it. The new address must still be free — someone
-        // else may have taken it while the link sat in the inbox.
-        if (user.getPendingEmail() != null && !user.getPendingEmail().isBlank()) {
-            String newEmail = user.getPendingEmail().trim().toLowerCase();
-            if (!newEmail.equalsIgnoreCase(user.getEmail()) && userService.existsByEmail(newEmail)) {
-                throw ApiException.conflict("That email address is already registered.");
-            }
-            user.setEmail(newEmail);
-            user.setPendingEmail(null);
-        } else if (user.isEmailVerified()) {
-            throw ApiException.badRequest("Email already verified");
-        }
-
-        user.setEmailVerified(true);
-        user.setEmailVerifiedAt(LocalDateTime.now());
-        user.setVerificationToken(null);
-        user.setEmailInvalid(false);
-        // Verifying restores a blocked account: the block existed only
-        // because the email was unverified past its deadline. The
-        // deadline itself is cleared — a verified account has nothing
-        // pending. (A deleted account has no row left to verify.)
-        user.setEmailVerificationDueAt(null);
-        user.setAccountBlocked(false);
-        userService.save(user);
-        log.info("verify-email: email verified for userId='{}'", userId);
-        return ResponseEntity.ok(ApiResponse.ok(Map.of("message", "Email verified successfully")));
-    }
-
     /**
      * POST /api/auth/verify-email-now — authenticated, MSport only.
      * Verifies the CALLER's stored email with Reoon POWER mode and sends
@@ -733,7 +652,7 @@ public class AuthController {
         user.setResetTokenExpiresAt(LocalDateTime.now().plusHours(1));
         userService.save(user);
 
-        emailService.sendPasswordResetEmail(user.getEmail(), user.getFirstName(), user.getId(), token);
+        smtpMailService.sendPasswordResetEmail(user.getEmail(), user.getFirstName(), user.getId(), token);
         log.info("request-password-reset: email sent to '{}'", email);
         return ResponseEntity.ok(ApiResponse.ok(Map.of("message", "Password reset email sent")));
     }

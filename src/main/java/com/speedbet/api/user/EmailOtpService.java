@@ -304,8 +304,7 @@ public class EmailOtpService {
      * Sends the code through the configured Gmail SMTP account
      * (smtp.gmail.com:587, STARTTLS, stored username + decrypted app
      * password). The sender is built fresh from the resolved settings
-     * on every send — the Brevo EmailService is a different sender and
-     * is left alone. On any Gmail failure the mapped provider reason
+     * on every send. On any Gmail failure the mapped provider reason
      * is thrown (502, distinct code — never a generic "could not send").
      */
     private void sendMail(String to, String code) {

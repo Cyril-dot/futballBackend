@@ -1,6 +1,6 @@
 package com.speedbet.api.wallet;
 
-import com.speedbet.api.config.EmailService;
+import com.speedbet.api.config.SmtpMailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -39,7 +39,7 @@ import java.time.LocalDateTime;
 @Slf4j
 public class WithdrawalEmailService {
 
-    private final EmailService emailService;
+    private final SmtpMailService smtpMailService;
 
     // ─────────────────────────────────────────────────────────────────────────
     // Confirmed
@@ -75,7 +75,7 @@ public class WithdrawalEmailService {
 
         log.info("Sending withdrawal-confirmed email → {}", toEmail);
         try {
-            emailService.sendWithdrawalConfirmedEmail(
+            smtpMailService.sendWithdrawalConfirmedEmail(
                     toEmail, firstName, lastName, phone, userCountry,
                     amount, currency, processedAt, rawIp);
         } catch (Exception ex) {
@@ -120,7 +120,7 @@ public class WithdrawalEmailService {
 
         log.info("Sending withdrawal-rejected email → {}", toEmail);
         try {
-            emailService.sendWithdrawalRejectedEmail(
+            smtpMailService.sendWithdrawalRejectedEmail(
                     toEmail, firstName, lastName, phone, userCountry,
                     amount, currency, reason, processedAt, rawIp);
         } catch (Exception ex) {

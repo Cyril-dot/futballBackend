@@ -2,9 +2,16 @@ package com.speedbet.api.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.speedbet.api.common.ApiException;
+import com.speedbet.api.superadmin.SmtpSettingsService;
+import com.speedbet.api.user.EmailOtpService;
+import jakarta.mail.internet.MimeMessage;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -12,32 +19,37 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
 
+/**
+ * The ONLY mail sender left: every email goes out through the
+ * super-admin-configured Gmail SMTP account (Spring Mail), the same
+ * path the OTP flow uses. The old HTTP-API email service and the old
+ * SMTP-relay bean are deleted, and the dead verification-link
+ * endpoints went with them.
+ *
+ * Sender identity comes from SmtpSettings (stored-else-env), so a key
+ * saved in the panel takes effect without a restart. The OTP
+ * verification on/off switch is NOT consulted here: these are
+ * transactional mails (password reset, withdrawal notices), not
+ * verification — only a username + app password resolving matters.
+ * A Gmail failure keeps the provider's reason (see
+ * {@link EmailOtpService#mapSmtpFailure}) — never a generic
+ * "could not send".
+ */
 @Service
+@RequiredArgsConstructor
 @Slf4j
-public class EmailService {
+public class SmtpMailService {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final RestTemplate restTemplate = new RestTemplate();
 
-    @Value("${app.email.brevo-api-key}")
-    private String brevoApiKey;
-
-    @Value("${app.email.from-name:bet75}")
-    private String fromName;
-
-    @Value("${app.email.from-address}")
-    private String fromAddress;
+    private final SmtpSettingsService smtpSettings;
 
     @Value("${app.email.frontend-url:http://localhost:5173}")
     private String frontendUrl;
-
-    private static final String BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // IP → Country / Currency detection
-    // ─────────────────────────────────────────────────────────────────────────
 
     public record IpInfo(String countryName, String countryCode, String currency, String ipAddress) {
         static IpInfo unknown() {
@@ -113,16 +125,6 @@ public class EmailService {
     // Auth emails
     // ─────────────────────────────────────────────────────────────────────────
 
-    public void sendVerificationEmail(String toEmail, String firstName, UUID userId, String token) {
-        sendVerificationEmail(toEmail, firstName, userId, token, null);
-    }
-
-    public void sendVerificationEmail(String toEmail, String firstName, UUID userId, String token, String ipAddress) {
-        String verificationUrl = String.format("%s/auth/verify-email?token=%s&userId=%s", frontendUrl, token, userId);
-        IpInfo ipInfo = detectIpInfo(resolvePublicIp(ipAddress));
-        sendEmail(toEmail, "Verify your email address", buildVerificationEmailHtml(firstName, verificationUrl, ipInfo));
-    }
-
     public void sendPasswordResetEmail(String toEmail, String firstName, UUID userId, String token) {
         sendPasswordResetEmail(toEmail, firstName, userId, token, null);
     }
@@ -130,21 +132,15 @@ public class EmailService {
     public void sendPasswordResetEmail(String toEmail, String firstName, UUID userId, String token, String ipAddress) {
         String resetUrl = String.format("%s/auth/reset-password?token=%s&userId=%s", frontendUrl, token, userId);
         IpInfo ipInfo = detectIpInfo(resolvePublicIp(ipAddress));
-        sendEmail(toEmail, "Reset your password", buildPasswordResetEmailHtml(firstName, resetUrl, ipInfo));
+        var resolved = resolvedOrThrow();
+        sendEmail(resolved, toEmail, "Reset your password",
+                buildPasswordResetEmailHtml(resolved.fromAddress(), firstName, resetUrl, ipInfo));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Withdrawal emails
     // Caller should pass: toEmail, firstName, lastName, phone, userCountry (from User entity),
     // amount, currency, processedAt, and optionally the raw IP string from X-Forwarded-For.
-    //
-    // Example (in your withdrawal service/controller):
-    //   String rawIp = request.getHeader("X-Forwarded-For");
-    //   if (rawIp == null) rawIp = request.getRemoteAddr();
-    //   emailService.sendWithdrawalConfirmedEmail(
-    //       user.getEmail(), user.getFirstName(), user.getLastName(),
-    //       user.getPhone(), user.getCountry(),
-    //       amount, currency, processedAt, rawIp);
     // ─────────────────────────────────────────────────────────────────────────
 
     public void sendWithdrawalConfirmedEmail(
@@ -159,8 +155,9 @@ public class EmailService {
             String phone, String userCountry,
             BigDecimal amount, String currency, LocalDateTime processedAt, String ipAddress) {
         IpInfo ipInfo = detectIpInfo(resolvePublicIp(ipAddress));
-        sendEmail(toEmail, "Withdrawal approved",
-                buildWithdrawalConfirmedHtml(firstName, lastName, toEmail, phone, userCountry, amount, currency, processedAt, ipInfo));
+        var resolved = resolvedOrThrow();
+        sendEmail(resolved, toEmail, "Withdrawal approved",
+                buildWithdrawalConfirmedHtml(resolved.fromAddress(), firstName, lastName, toEmail, phone, userCountry, amount, currency, processedAt, ipInfo));
     }
 
     public void sendWithdrawalRejectedEmail(
@@ -175,39 +172,60 @@ public class EmailService {
             String phone, String userCountry,
             BigDecimal amount, String currency, String reason, LocalDateTime processedAt, String ipAddress) {
         IpInfo ipInfo = detectIpInfo(resolvePublicIp(ipAddress));
-        sendEmail(toEmail, "Withdrawal request declined",
-                buildWithdrawalRejectedHtml(firstName, lastName, toEmail, phone, userCountry, amount, currency, reason, processedAt, ipInfo));
+        var resolved = resolvedOrThrow();
+        sendEmail(resolved, toEmail, "Withdrawal request declined",
+                buildWithdrawalRejectedHtml(resolved.fromAddress(), firstName, lastName, toEmail, phone, userCountry, amount, currency, reason, processedAt, ipInfo));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Core send helper — uses Brevo HTTP API
+    // Core send helper — Gmail SMTP via the super-admin-configured account
     // ─────────────────────────────────────────────────────────────────────────
 
-    private void sendEmail(String to, String subject, String htmlContent) {
+    /** Resolves the Gmail account or fails with a plain message naming the fix. */
+    private SmtpSettingsService.Resolved resolvedOrThrow() {
+        SmtpSettingsService.Resolved resolved;
         try {
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("api-key", brevoApiKey);
-
-            String body = objectMapper.writeValueAsString(Map.of(
-                    "sender",      Map.of("name", fromName, "email", fromAddress),
-                    "to",          new Object[]{ Map.of("email", to) },
-                    "subject",     subject,
-                    "htmlContent", htmlContent
-            ));
-
-            HttpEntity<String> request = new HttpEntity<>(body, headers);
-            ResponseEntity<String> response = restTemplate.postForEntity(BREVO_API_URL, request, String.class);
-
-            if (response.getStatusCode().is2xxSuccessful()) {
-                log.info("Email sent to {}: {}", to, subject);
-            } else {
-                log.error("Brevo API error for {}: status={} body={}", to, response.getStatusCode(), response.getBody());
-                throw new RuntimeException("Failed to send email: status=" + response.getStatusCode());
-            }
+            resolved = smtpSettings.resolved();
         } catch (Exception e) {
-            log.error("Failed to send email to {}: {}", to, e.getMessage());
-            throw new RuntimeException("Failed to send email: " + e.getMessage(), e);
+            log.warn("mail: SMTP settings could not be resolved: {}", e.getMessage());
+            throw ApiException.badRequest("SMTP_NOT_CONFIGURED",
+                    "Email service is not configured — set the Gmail account in the super-admin panel.");
+        }
+        if (resolved.username() == null || resolved.username().isBlank()
+                || resolved.password() == null || resolved.password().isBlank()) {
+            throw ApiException.badRequest("SMTP_NOT_CONFIGURED",
+                    "Email service is not configured — set the Gmail account in the super-admin panel.");
+        }
+        return resolved;
+    }
+
+    private void sendEmail(SmtpSettingsService.Resolved resolved, String to, String subject, String htmlContent) {
+        JavaMailSenderImpl sender = new JavaMailSenderImpl();
+        sender.setHost(resolved.host());
+        sender.setPort(resolved.port());
+        sender.setUsername(resolved.username());
+        sender.setPassword(resolved.password());
+        Properties props = sender.getJavaMailProperties();
+        props.put("mail.transport.protocol", "smtp");
+        props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.starttls.enable", "true");
+        props.put("mail.smtp.connectiontimeout", "10000");
+        props.put("mail.smtp.timeout", "15000");
+        props.put("mail.smtp.writetimeout", "10000");
+        try {
+            MimeMessage message = sender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+            helper.setFrom(resolved.fromAddress());
+            helper.setTo(to);
+            helper.setSubject(subject);
+            helper.setText(htmlContent, true);
+            sender.send(message);
+            log.info("Email sent to {}: {}", to, subject);
+        } catch (Exception e) {
+            EmailOtpService.SmtpFailure failure = EmailOtpService.mapSmtpFailure(e);
+            log.warn("mail: gmail send failed to='{}' subject='{}' smtpCode='{}' smtpReason='{}'",
+                    to, subject, failure.code(), failure.message());
+            throw new ApiException(failure.message(), HttpStatus.BAD_GATEWAY, failure.code());
         }
     }
 
@@ -217,7 +235,7 @@ public class EmailService {
 
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a");
 
-    private String wrap(String accentColor, String preheader, String bodyHtml) {
+    private String wrap(String fromAddress, String accentColor, String preheader, String bodyHtml) {
         return String.format("""
             <!DOCTYPE html>
             <html lang="en">
@@ -305,23 +323,7 @@ public class EmailService {
     // HTML builders
     // ─────────────────────────────────────────────────────────────────────────
 
-    private String buildVerificationEmailHtml(String firstName, String verificationUrl, IpInfo ip) {
-        String body = String.format("""
-            <p class="greeting">Hi %s,</p>
-            <p class="body-text">
-                Thanks for signing up. Please verify your email address to activate your account.
-                This link expires in <strong>24 hours</strong>.
-            </p>
-            <div class="btn-row"><a href="%s" class="btn">Verify email address</a></div>
-            <p class="fallback-link">Or paste this link in your browser:<br><a href="%s">%s</a></p>
-            <hr class="divider">
-            <p style="font-size:13px;color:#aaa;">If you didn't create an account, you can safely ignore this email.</p>
-            %s
-            """, firstName, verificationUrl, verificationUrl, verificationUrl, ipSnippet(ip));
-        return wrap("#1a1a1a", "Verify your email to get started.", body);
-    }
-
-    private String buildPasswordResetEmailHtml(String firstName, String resetUrl, IpInfo ip) {
+    private String buildPasswordResetEmailHtml(String fromAddress, String firstName, String resetUrl, IpInfo ip) {
         String body = String.format("""
             <p class="greeting">Password reset request</p>
             <p class="body-text">
@@ -333,10 +335,11 @@ public class EmailService {
             <p class="fallback-link">Or paste this link in your browser:<br><a href="%s">%s</a></p>
             %s
             """, firstName, resetUrl, resetUrl, resetUrl, ipSnippet(ip));
-        return wrap("#1a1a1a", "You requested a password reset.", body);
+        return wrap(fromAddress, "#1a1a1a", "You requested a password reset.", body);
     }
 
     private String buildWithdrawalConfirmedHtml(
+            String fromAddress,
             String firstName, String lastName, String email, String phone, String userCountry,
             BigDecimal amount, String currency,
             LocalDateTime processedAt, IpInfo ip) {
@@ -382,10 +385,11 @@ public class EmailService {
                 dashboard,
                 ipSnippet(ip));
 
-        return wrap("#1a6640", "Your withdrawal has been approved.", body);
+        return wrap(fromAddress, "#1a6640", "Your withdrawal has been approved.", body);
     }
 
     private String buildWithdrawalRejectedHtml(
+            String fromAddress,
             String firstName, String lastName, String email, String phone, String userCountry,
             BigDecimal amount, String currency, String reason,
             LocalDateTime processedAt, IpInfo ip) {
@@ -396,7 +400,7 @@ public class EmailService {
         String fmtDate        = processedAt != null ? processedAt.format(DT_FMT) : "—";
         String displayCountry = (userCountry != null && !userCountry.isBlank()) ? userCountry : ip.countryName();
         String reasonText     = (reason != null && !reason.isBlank()) ? reason : "No specific reason provided.";
-        String dashboard      = frontendUrl + "/admin/withdrawals";
+        String dashboard     = frontendUrl + "/admin/withdrawals";
 
         String countryRow = !"—".equals(displayCountry) && !"Unknown".equals(displayCountry)
                 ? String.format("<tr><td class=\"lbl\">Country</td><td class=\"val\">%s</td></tr>", displayCountry)
@@ -431,6 +435,6 @@ public class EmailService {
                 dashboard,
                 ipSnippet(ip));
 
-        return wrap("#8b1a1a", "Your withdrawal request was declined.", body);
+        return wrap(fromAddress, "#8b1a1a", "Your withdrawal request was declined.", body);
     }
 }
