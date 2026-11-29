@@ -15,7 +15,9 @@ public class AuthDtos {
             @NotBlank String lastName,
             String phone,
             String country,
-            String ref
+            String ref,
+            /** One-time token issued by POST /api/auth/verify-otp (purpose signup). Required on MSport when OTP verification is on. */
+            String otpToken
     ) {}
 
     /**

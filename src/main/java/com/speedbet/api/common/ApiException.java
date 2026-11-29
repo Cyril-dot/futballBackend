@@ -59,6 +59,8 @@ public class ApiException extends RuntimeException {
     /** 403 with a machine-readable code the frontend can branch on (e.g. EMAIL_NOT_VERIFIED, ACCOUNT_BLOCKED). */
     public static ApiException forbidden(String code, String msg) { return new ApiException(msg, HttpStatus.FORBIDDEN, code); }
     public static ApiException conflict(String msg) { return new ApiException(msg, HttpStatus.CONFLICT); }
+    /** 429 with a machine-readable code the frontend can branch on (e.g. OTP_RATE_LIMITED, OTP_RESEND_TOO_SOON). */
+    public static ApiException tooManyRequests(String code, String msg) { return new ApiException(msg, HttpStatus.TOO_MANY_REQUESTS, code); }
     public static ApiException unprocessable(String msg) { return new ApiException(msg, HttpStatus.UNPROCESSABLE_ENTITY); }
     /** 401 with a machine-readable code the frontend can branch on (e.g. EMAIL_INVALID). */
     public static ApiException unauthorized(String code, String msg) { return new ApiException(msg, HttpStatus.UNAUTHORIZED, code); }

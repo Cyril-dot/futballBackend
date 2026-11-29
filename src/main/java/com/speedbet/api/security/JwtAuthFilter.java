@@ -1,7 +1,7 @@
 package com.speedbet.api.security;
 
 import com.speedbet.api.common.MsportOrigin;
-import com.speedbet.api.user.ReoonEmailService;
+import com.speedbet.api.user.EmailOtpService;
 import com.speedbet.api.user.User;
 import com.speedbet.api.user.UserRole;
 import io.jsonwebtoken.ExpiredJwtException;
@@ -28,7 +28,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
-    private final ReoonEmailService reoonEmailService;
+    private final EmailOtpService emailOtpService;
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest req,
@@ -60,16 +60,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             var userDetails = userDetailsService.loadUserByUsername(username);
             if (jwtService.isValid(token, userDetails)) {
-                // The whole verification system is dormant when Reoon is
-                // off (switch off or no key): flagged, blocked and
-                // unverified accounts are not enforced at all — they use
-                // the site as normal, and enforcement resumes the moment
-                // the switch goes back on. configured() never throws, but
-                // any failure reading the setting fails OPEN (dormant) —
-                // it must never 500 a request.
+                // The whole verification system is dormant when OTP
+                // verification is off (SMTP switch off or no credentials):
+                // flagged, blocked and unverified accounts are not
+                // enforced at all — they use the site as normal, and
+                // enforcement resumes the moment the switch goes back on.
+                // configured() never throws, but any failure reading the
+                // setting fails OPEN (dormant) — it must never 500 a request.
                 boolean verificationOn;
                 try {
-                    verificationOn = reoonEmailService.configured();
+                    verificationOn = emailOtpService.configured();
                 } catch (Exception e) {
                     verificationOn = false;
                 }

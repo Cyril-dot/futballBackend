@@ -43,6 +43,7 @@ public class AuthController {
     private final ReferralService referralService;
     private final EmailService emailService;
     private final ReoonEmailService reoonEmailService;
+    private final EmailOtpService emailOtpService;
 
     /** Minimal shape check for the email-update flow (Reoon does the real verdict when configured). */
     private static final Pattern EMAIL_FORMAT = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
@@ -55,6 +56,15 @@ public class AuthController {
     /** Verify-now response: {@code inconclusive} + {@code reason} are present only when the check could not decide. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record VerifyEmailNowResponse(boolean verified, Boolean inconclusive, String reason) {
+    }
+
+    /** Send-OTP response: {@code resendAfterSeconds} is the cooldown before a new code can be requested. */
+    public record SendOtpResponse(boolean sent, String email, int resendAfterSeconds) {
+    }
+
+    /** Verify-OTP response: {@code otpToken} is present only for a successful signup-purpose verify — register must present it. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record VerifyOtpResponse(boolean verified, String otpToken) {
     }
 
     @Value("${app.jwt.refresh-token-expiry-days:14}")
@@ -70,34 +80,25 @@ public class AuthController {
             HttpServletResponse res) {
         log.info("register: request received for email='{}'", req.email());
 
-        // MSport only: refuse fake/disposable emails at signup — no account
-        // is created. Other skins keep today's behaviour (no Reoon call).
-        // When Reoon is not configured the check is skipped entirely.
-        // QUICK first (fast fail for obviously-bad mails — saves a POWER
-        // credit and time), then POWER: QUICK does NOT check whether the
-        // individual inbox exists, so a fake mail on a good domain reads
-        // "valid" in quick mode and would otherwise get an account. Only
-        // POWER "safe" proves the mailbox. Power can take up to ~90s —
-        // the frontend gives register a long timeout for exactly this.
-        boolean powerProved = false;
-        if (MsportOrigin.isMsport(httpReq) && reoonEmailService.configured()) {
-            var result = reoonEmailService.check(req.email().trim().toLowerCase());
-            if (!result.valid()) {
-                throw ApiException.badRequest("EMAIL_INVALID",
-                        result.reason() != null ? result.reason() : "Please use a valid email address.");
+        // MSport only: no account is created until the mailbox is proved
+        // with the emailed 6-digit code. The frontend sends the code
+        // first (POST /api/auth/send-otp, purpose signup), the user
+        // enters it (POST /api/auth/verify-otp), and register presents
+        // the one-time token that verify issued. A missing, expired or
+        // already-used token refuses the signup — a fake mail never
+        // receives a code, so it can never get an account. Other skins
+        // keep today's behaviour (no OTP call). When OTP verification is
+        // off (SMTP not configured) the token is not required at all —
+        // the system is dormant.
+        boolean otpVerified = false;
+        if (MsportOrigin.isMsport(httpReq) && emailOtpService.configured()) {
+            String token = req.otpToken();
+            if (token == null || token.isBlank()
+                    || !emailOtpService.consumeSignupToken(req.email().trim().toLowerCase(), token)) {
+                throw ApiException.badRequest("OTP_REQUIRED",
+                        "Verify your email first — enter the code we sent you.");
             }
-            var power = reoonEmailService.checkPower(req.email().trim().toLowerCase());
-            if (power.outcome() == ReoonEmailService.PowerResult.Outcome.INVALID) {
-                throw ApiException.badRequest("EMAIL_INVALID",
-                        power.reason() != null ? power.reason() : "Your email address is invalid. Please update it to a valid email address.");
-            }
-            if (power.outcome() == ReoonEmailService.PowerResult.Outcome.SAFE) {
-                powerProved = true;
-            }
-            // INCONCLUSIVE (catch_all / role / spamtrap / unknown / timeout /
-            // outage): creation goes through — fail open. The verify popup
-            // + 24h deadline handle it later, and the login-time check
-            // retries next login (checked is deliberately NOT marked).
+            otpVerified = true;
         }
 
         // A bad referral code never blocks registration: it resolves to no
@@ -112,23 +113,25 @@ public class AuthController {
                 req.lastName(), req.phone(), req.country(), refLinkId
         );
 
-        // MSport only: the signup POWER check proved the mailbox, so
-        // remember it — a later MSport login must not burn another credit
-        // re-checking the same address. An inconclusive POWER result is
-        // deliberately NOT remembered, so the login-time check retries
-        // next login.
-        if (powerProved) {
+        // MSport only: the OTP proved the mailbox before the account
+        // existed, so the account is created verified — no deadline, no
+        // popup, no login-time check. The checked flag is remembered for
+        // the same reason the old Reoon path remembered it.
+        if (otpVerified) {
+            user.setEmailVerified(true);
+            user.setEmailVerifiedAt(LocalDateTime.now());
             user.setEmailReoonChecked(true);
             userService.save(user);
         }
 
-        // MSport only: the 24h verification clock starts at signup — the
-        // signup flow tells the user to verify right there. Staff never
-        // get a deadline; other skins get none. Updating the email does
-        // NOT extend it. And when verification is OFF (Reoon not
-        // configured) no deadline is set at all — the system is dormant.
+        // MSport only: the 24h verification clock starts at signup for
+        // accounts that still need to verify. An OTP-verified account
+        // has nothing pending, so it gets no deadline. Staff never get
+        // a deadline; other skins get none. Updating the email does NOT
+        // extend it. And when verification is OFF (SMTP not configured)
+        // no deadline is set at all — the system is dormant.
         if (MsportOrigin.isMsport(httpReq) && user.getRole() == UserRole.USER
-                && reoonEmailService.configured()) {
+                && emailOtpService.configured() && !otpVerified) {
             user.setEmailVerificationDueAt(LocalDateTime.now().plusHours(24));
             userService.save(user);
         }
@@ -165,13 +168,13 @@ public class AuthController {
 
         // MSport only: an account whose 24h verification deadline passed
         // without verification is blocked — no tokens are issued. They
-        // get back in by verifying (the link still works and clears the
+        // get back in by verifying (the code still works and clears the
         // block). Other skins log in as today. Staff are never blocked
         // (they never get a deadline). Skipped entirely while
-        // verification is OFF (Reoon not configured) — a blocked
+        // verification is OFF (SMTP not configured) — a blocked
         // account is not enforced while off.
         if (user.isAccountBlocked() && MsportOrigin.isMsport(httpReq)
-                && reoonEmailService.configured()) {
+                && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.forbidden("ACCOUNT_BLOCKED",
                     "Your account is blocked because your email was not verified within 24 hours. Verify your email to restore access.");
@@ -179,59 +182,21 @@ public class AuthController {
 
         // MSport only, after the password is proven: a flagged (fake-mail)
         // account cannot log in — no tokens are issued. They get back in
-        // only via update-email-request, which verifies the new address
-        // with Reoon and clears the flag. Other skins log in as today.
-        // Skipped entirely while verification is OFF (Reoon not
+        // only via the OTP update-email flow, which verifies the new
+        // address with a code and clears the flag. Other skins log in as
+        // today. Skipped entirely while verification is OFF (SMTP not
         // configured) — a flagged account is not enforced while off.
         if (user.isEmailInvalid() && MsportOrigin.isMsport(httpReq)
-                && reoonEmailService.configured()) {
+                && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.unauthorized("EMAIL_INVALID",
                     "Your email address is invalid. Please update it to a valid email address.", user.getEmailVerificationDueAt());
         }
 
-        // MSport only, after the password is proven: a pre-existing
-        // unverified account gets a one-off Reoon check of its stored
-        // email (signup-time checks postdate these accounts). Invalid →
-        // flagged, no tokens, 401 EMAIL_INVALID (the flagged path
-        // above). Valid → remembered, so later logins never re-check
-        // (1 Reoon credit per account, total). A Reoon outage
-        // (status "unknown") fails open and leaves the flag unset so
-        // the next login retries. Already-verified, already-flagged
-        // and already-checked accounts never reach this check.
-        // The whole check is fail-open: ANY failure resolving the
-        // settings, calling Reoon, or saving the flag must never 500
-        // the login — it proceeds and retries next login. Only the
-        // deliberate 401 EMAIL_INVALID for a fake mail escapes.
-        if (MsportOrigin.isMsport(httpReq)
-                && !user.isEmailVerified()
-                && !user.isEmailInvalid()
-                && !user.isEmailReoonChecked()
-                && reoonEmailService.configured()) {
-            try {
-                var result = reoonEmailService.check(user.getEmail().trim());
-                if (!result.valid()) {
-                    user.setEmailInvalid(true);
-                    user.setEmailReoonChecked(true);
-                    userService.save(user);
-                    log.info("login: stored email '{}' flagged invalid by Reoon (status='{}')", user.getEmail(), result.status());
-                    clearRefreshCookie(res);
-                    throw ApiException.unauthorized("EMAIL_INVALID",
-                            "Your email address is invalid. Please update it to a valid email address.", user.getEmailVerificationDueAt());
-                }
-                if (!"unknown".equals(result.status())) {
-                    user.setEmailReoonChecked(true);
-                    userService.save(user);
-                    log.info("login: Reoon check passed for identifier='{}' — remembered", identifier);
-                } else {
-                    log.info("login: Reoon check inconclusive for identifier='{}' — failing open, will retry next login", identifier);
-                }
-            } catch (ApiException e) {
-                throw e;
-            } catch (Exception e) {
-                log.warn("login: Reoon check failed for identifier='{}': {} — failing open", identifier, e.getMessage());
-            }
-        }
+        // No login-time mailbox check anymore: OTP replaced Reoon as the
+        // checker. A fake mail fails by never receiving a code, and the
+        // 24h deadline + money blocks handle unverified accounts. No
+        // provider credits are burned at login.
 
         // MSport only: a pre-existing unverified account that never got a
         // deadline (registered before this feature, or on another skin)
@@ -240,7 +205,7 @@ public class AuthController {
         // and verified accounts never get a deadline. The save is
         // non-essential: if it fails, the login still succeeds and the
         // deadline is set on the next login instead — a deadline write
-        // must never 500 a login. And when verification is OFF (Reoon
+        // must never 500 a login. And when verification is OFF (SMTP
         // not configured) no deadline is set at all — the system is
         // dormant, so no deadline can accumulate while off.
         if (MsportOrigin.isMsport(httpReq)
@@ -248,7 +213,7 @@ public class AuthController {
                 && !user.isEmailVerified()
                 && !user.isEmailInvalid()
                 && user.getEmailVerificationDueAt() == null
-                && reoonEmailService.configured()) {
+                && emailOtpService.configured()) {
             user.setEmailVerificationDueAt(LocalDateTime.now().plusHours(24));
             try {
                 userService.save(user);
@@ -280,7 +245,7 @@ public class AuthController {
         // Skipped while verification is OFF — a blocked account is not
         // enforced while off.
         if (user.isAccountBlocked() && MsportOrigin.isMsport(req)
-                && reoonEmailService.configured()) {
+                && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.forbidden("ACCOUNT_BLOCKED",
                     "Your account is blocked because your email was not verified within 24 hours. Verify your email to restore access.");
@@ -291,7 +256,7 @@ public class AuthController {
         // Skipped while verification is OFF — a flagged account is not
         // enforced while off.
         if (user.isEmailInvalid() && MsportOrigin.isMsport(req)
-                && reoonEmailService.configured()) {
+                && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.unauthorized("EMAIL_INVALID",
                     "Your email address is invalid. Please update it to a valid email address.", user.getEmailVerificationDueAt());
@@ -325,6 +290,187 @@ public class AuthController {
     }
 
     // ── Email Verification ───────────────────────────────────────────────
+
+    /**
+     * POST /api/auth/send-otp {email, purpose, newEmail?} — MSport only.
+     * Mails the 6-digit verification code through the configured Gmail
+     * SMTP account. Purposes: "signup" (public — the code goes to the
+     * address being registered; refused when the address is already
+     * registered), "verify" (authenticated — the code goes to the
+     * caller's stored address), "update-email" (public, flagged
+     * accounts only — the code goes to the NEW address). NO LINK is
+     * ever sent; the code is the whole proof. When SMTP is off /
+     * unconfigured the endpoint refuses (400 "Email verification is not
+     * configured") rather than pretending a code was sent. Rate limits
+     * (5/hour per email, 20/hour per IP, 60s resend cooldown) answer
+     * 429; a Gmail failure answers 502 with the mapped provider reason.
+     */
+    @PostMapping("/send-otp")
+    public ResponseEntity<ApiResponse<SendOtpResponse>> sendOtp(
+            HttpServletRequest httpReq,
+            @RequestBody Map<String, String> req,
+            @AuthenticationPrincipal User caller) {
+        if (!MsportOrigin.isMsport(httpReq)) throw ApiException.notFound("Not found");
+        var purpose = EmailOtpService.Purpose.parse(req.get("purpose"));
+        if (purpose == null) throw ApiException.badRequest("A verification purpose is required.");
+        if (!emailOtpService.configured()) throw ApiException.badRequest("Email verification is not configured");
+
+        String target;
+        if (purpose == EmailOtpService.Purpose.SIGNUP) {
+            String email = req.get("email");
+            if (email == null || email.isBlank()) throw ApiException.badRequest("Email is required");
+            email = email.trim().toLowerCase();
+            if (!EMAIL_FORMAT.matcher(email).matches()) {
+                throw ApiException.badRequest("Please enter a valid email address.");
+            }
+            if (userService.existsByEmail(email)) throw ApiException.conflict("Email already registered");
+            target = email;
+        } else if (purpose == EmailOtpService.Purpose.VERIFY) {
+            // /api/auth/** is permitAll, so an unauthenticated caller reaches here with a null principal.
+            if (caller == null) throw ApiException.unauthorized("AUTH_REQUIRED", "Please log in again.");
+            if (caller.isEmailVerified()) throw ApiException.badRequest("Email already verified");
+            if (caller.isEmailInvalid()) {
+                throw ApiException.unauthorized("EMAIL_INVALID",
+                        "Your email address is invalid. Please update it to a valid email address.", caller.getEmailVerificationDueAt());
+            }
+            target = caller.getEmail().trim().toLowerCase();
+        } else {
+            // UPDATE_EMAIL — the recovery step for a flagged (fake-mail)
+            // account after the backend logged it out. Only flagged
+            // accounts may use it, so the endpoint cannot be used to
+            // change a healthy account's email. The code goes to the
+            // NEW address.
+            String email = req.get("email");
+            String newEmail = req.get("newEmail");
+            if (email == null || email.isBlank() || newEmail == null || newEmail.isBlank()) {
+                throw ApiException.badRequest("Email and newEmail are required");
+            }
+            email = email.trim().toLowerCase();
+            newEmail = newEmail.trim().toLowerCase();
+            if (!EMAIL_FORMAT.matcher(newEmail).matches()) {
+                throw ApiException.badRequest("EMAIL_INVALID", "Please enter a valid email address.");
+            }
+            if (email.equals(newEmail)) {
+                throw ApiException.badRequest("New email must be different from the current email.");
+            }
+            var user = userService.getByEmail(email);
+            if (!user.isEmailInvalid()) {
+                throw ApiException.badRequest("Email update is only available for accounts flagged with an invalid email.");
+            }
+            if (userService.existsByEmail(newEmail)) throw ApiException.conflict("Email already registered");
+            target = newEmail;
+        }
+
+        var outcome = emailOtpService.sendCode(target, purpose, EmailOtpService.clientIp(httpReq));
+        log.info("send-otp: code sent purpose='{}' email='{}'", purpose, outcome.email());
+        return ResponseEntity.ok(ApiResponse.ok(
+                new SendOtpResponse(outcome.sent(), outcome.email(), outcome.resendAfterSeconds())));
+    }
+
+    /**
+     * POST /api/auth/verify-otp {email, code, purpose, newEmail?} —
+     * MSport only. Checks the 6-digit code: wrong code → 400
+     * INVALID_CODE (attempts left in the message), expired → 400
+     * CODE_EXPIRED, 5 wrong attempts → 400 CODE_LOCKED. Purpose
+     * "signup" (public) returns the one-time otpToken register must
+     * present; "verify" (authenticated) marks the caller's stored
+     * email verified on the spot (flag, deadline and block cleared);
+     * "update-email" (public, flagged accounts only) applies the new
+     * address on the spot, verified. No mail beyond the code, ever.
+     */
+    @PostMapping("/verify-otp")
+    public ResponseEntity<ApiResponse<VerifyOtpResponse>> verifyOtp(
+            HttpServletRequest httpReq,
+            HttpServletResponse res,
+            @RequestBody Map<String, String> req,
+            @AuthenticationPrincipal User caller) {
+        if (!MsportOrigin.isMsport(httpReq)) throw ApiException.notFound("Not found");
+        var purpose = EmailOtpService.Purpose.parse(req.get("purpose"));
+        if (purpose == null) throw ApiException.badRequest("A verification purpose is required.");
+        if (!emailOtpService.configured()) throw ApiException.badRequest("Email verification is not configured");
+
+        if (purpose == EmailOtpService.Purpose.SIGNUP) {
+            String email = req.get("email");
+            String code = req.get("code");
+            if (email == null || email.isBlank() || code == null || code.isBlank()) {
+                throw ApiException.badRequest("Email and code are required");
+            }
+            var outcome = emailOtpService.verifyCode(email.trim().toLowerCase(), code, purpose);
+            return ResponseEntity.ok(ApiResponse.ok(new VerifyOtpResponse(true, outcome.otpToken())));
+        }
+
+        if (purpose == EmailOtpService.Purpose.VERIFY) {
+            // /api/auth/** is permitAll, so an unauthenticated caller reaches here with a null principal.
+            if (caller == null) throw ApiException.unauthorized("AUTH_REQUIRED", "Please log in again.");
+            // Already verified: nothing to check.
+            if (caller.isEmailVerified()) {
+                return ResponseEntity.ok(ApiResponse.ok(new VerifyOtpResponse(true, null)));
+            }
+            // Already flagged: same as the login path — no tokens, logout.
+            if (caller.isEmailInvalid()) {
+                clearRefreshCookie(res);
+                throw ApiException.unauthorized("EMAIL_INVALID",
+                        "Your email address is invalid. Please update it to a valid email address.", caller.getEmailVerificationDueAt());
+            }
+            String code = req.get("code");
+            if (code == null || code.isBlank()) throw ApiException.badRequest("Code is required");
+            emailOtpService.verifyCode(caller.getEmail().trim().toLowerCase(), code, purpose);
+            caller.setEmailVerified(true);
+            caller.setEmailVerifiedAt(LocalDateTime.now());
+            caller.setEmailReoonChecked(true);
+            caller.setVerificationToken(null);
+            // Verifying clears the deadline and restores a blocked
+            // account (see verify-email) — the block existed only
+            // because the email was unverified past its deadline.
+            caller.setEmailVerificationDueAt(null);
+            caller.setAccountBlocked(false);
+            userService.save(caller);
+            log.info("verify-otp: email verified via OTP for userId='{}'", caller.getId());
+            return ResponseEntity.ok(ApiResponse.ok(new VerifyOtpResponse(true, null)));
+        }
+
+        // UPDATE_EMAIL — the recovery step for a flagged account. The
+        // code was sent to the NEW address; a match applies it on the
+        // spot, verified, with the flag, deadline and block cleared.
+        String email = req.get("email");
+        String newEmail = req.get("newEmail");
+        String code = req.get("code");
+        if (email == null || email.isBlank() || newEmail == null || newEmail.isBlank()
+                || code == null || code.isBlank()) {
+            throw ApiException.badRequest("Email, newEmail and code are required");
+        }
+        email = email.trim().toLowerCase();
+        newEmail = newEmail.trim().toLowerCase();
+        if (!EMAIL_FORMAT.matcher(newEmail).matches()) {
+            throw ApiException.badRequest("EMAIL_INVALID", "Please enter a valid email address.");
+        }
+        if (email.equals(newEmail)) {
+            throw ApiException.badRequest("New email must be different from the current email.");
+        }
+        var user = userService.getByEmail(email);
+        if (!user.isEmailInvalid()) {
+            throw ApiException.badRequest("Email update is only available for accounts flagged with an invalid email.");
+        }
+        emailOtpService.verifyCode(newEmail, code, purpose);
+        // The new address may have been taken since the send — re-check
+        // before applying, the same guard the old link flow applied
+        // when the link was clicked.
+        if (!newEmail.equalsIgnoreCase(user.getEmail()) && userService.existsByEmail(newEmail)) {
+            throw ApiException.conflict("That email address is already registered.");
+        }
+        user.setEmail(newEmail);
+        user.setPendingEmail(null);
+        user.setEmailVerified(true);
+        user.setEmailVerifiedAt(LocalDateTime.now());
+        user.setEmailReoonChecked(true);
+        user.setVerificationToken(null);
+        user.setEmailInvalid(false);
+        user.setEmailVerificationDueAt(null);
+        user.setAccountBlocked(false);
+        userService.save(user);
+        log.info("verify-otp: email updated + verified via OTP for userId='{}'", user.getId());
+        return ResponseEntity.ok(ApiResponse.ok(new VerifyOtpResponse(true, null)));
+    }
 
     @PostMapping("/send-verification")
     public ResponseEntity<ApiResponse<Map<String, String>>> sendVerificationEmail(

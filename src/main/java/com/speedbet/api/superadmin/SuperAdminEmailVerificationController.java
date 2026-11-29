@@ -1,11 +1,11 @@
 package com.speedbet.api.superadmin;
 
-import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.ApiResponse;
-import com.speedbet.api.user.ReoonEmailService;
+import com.speedbet.api.user.EmailOtpService;
 import com.speedbet.api.user.User;
 import com.speedbet.api.user.UserRepository;
 import com.speedbet.api.user.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,27 +22,22 @@ import java.util.UUID;
  * Super-admin manual email verification (secured by the
  * /api/super-admin/** hasRole SUPER_ADMIN rule, same as the Reoon
  * settings controller). The super admin can see every unverified
- * account and verify one by hand — but a hand verify is NOT a free
- * pass for a fake mail: when Reoon is configured, the Verify button
- * runs the Reoon POWER check on the user's stored email first (same
- * mapping as POST /api/auth/verify-email-now — only "safe" proves
- * the mailbox exists), one Reoon credit per tap. A fake mail is
- * flagged instead of verified; an inconclusive check changes
- * nothing — and it starts a 24h clock (emailVerificationDueAt):
- * change the mail within 24 hours or the hourly expiry job bans
- * and deletes the account (funded accounts are blocked only).
- * Only when Reoon is NOT configured (switch off or no key)
- * does the button mark the account verified directly — there is no
- * checker to ask, and the super admin's manual override must still
- * work while the system is off.
+ * account and send it a verification code — but the admin cannot
+ * verify on the user's behalf, because the proof is receipt: the user
+ * enters the emailed 6-digit code on their next login (POST
+ * /api/auth/verify-otp, purpose verify). A fake mail simply never
+ * receives a code, so it can never be verified this way. Only when
+ * OTP verification is NOT configured (SMTP switch off or no
+ * credentials) does the button mark the account verified directly —
+ * there is no checker to ask, and the super admin's manual override
+ * must still work while the system is off.
  *
  * GET /api/super-admin/users/unverified — unverified accounts,
  * newest first, paginated (page 0-based, size clamped to 1..100).
- * POST /api/super-admin/users/{userId}/verify-email — verify one
- * account: safe (or Reoon off) marks it verified: emailVerified,
- * emailVerifiedAt, the flag and the deadline cleared, a block
- * lifted. Idempotent — verifying an already-verified account is a
- * 200 with no Reoon call, not an error.
+ * POST /api/super-admin/users/{userId}/verify-email — send a code to
+ * the account's stored email (or mark it verified directly while the
+ * system is off). Idempotent — sending to an already-verified account
+ * is a 200 with no code sent, not an error.
  */
 @RestController
 @RequestMapping("/api/super-admin/users")
@@ -53,7 +48,7 @@ public class SuperAdminEmailVerificationController {
 
     private final UserService userService;
     private final UserRepository userRepo;
-    private final ReoonEmailService reoonEmailService;
+    private final EmailOtpService emailOtpService;
 
     /** One row of the unverified list. {@code name} falls back to the email when no name is stored. */
     public record UnverifiedUserDto(
@@ -76,8 +71,8 @@ public class SuperAdminEmailVerificationController {
             LocalDateTime emailVerificationDueAt) {
     }
 
-    /** Outcome returned when Reoon could not confirm the mailbox — same shape as verify-email-now. */
-    public record ManualVerifyOutcome(boolean verified, Boolean inconclusive, String reason) {
+    /** Outcome returned after a manual verify: the code was sent to this address — the user enters it on next login. */
+    public record ManualVerifySent(boolean sent, String email) {
     }
 
     @GetMapping("/unverified")
@@ -94,55 +89,36 @@ public class SuperAdminEmailVerificationController {
     }
 
     @PostMapping("/{userId}/verify-email")
-    public ResponseEntity<ApiResponse<Object>> verifyEmail(@PathVariable UUID userId) {
+    public ResponseEntity<ApiResponse<Object>> verifyEmail(
+            HttpServletRequest httpReq, @PathVariable UUID userId) {
         User user = userService.getById(userId);
-        // Already verified: no Reoon call, no credit spent.
+        // Already verified: no code sent.
         if (user.isEmailVerified()) {
             return ResponseEntity.ok(ApiResponse.<Object>ok(toStateDto(user), "Email verified."));
         }
-        if (reoonEmailService.configured()) {
-            // Reoon is on: the stored email is POWER-checked first —
-            // same outcome mapping as verify-email-now. Only "safe"
-            // proves the mailbox exists, so a fake mail can never be
-            // verified with one click. One Reoon credit per tap.
-            var result = reoonEmailService.checkPower(user.getEmail().trim());
-            if (result.outcome() == ReoonEmailService.PowerResult.Outcome.SAFE) {
-                markVerified(user);
-                log.info("super-admin manual verify: userId='{}' email='{}' verified via Reoon power",
-                        userId, user.getEmail());
-                return ResponseEntity.ok(ApiResponse.<Object>ok(toStateDto(user), "Email verified."));
-            }
-            if (result.outcome() == ReoonEmailService.PowerResult.Outcome.INVALID) {
-                // Fake mail: flag it (same two flags as the login-time
-                // check and verify-email-now), do NOT mark verified.
-                // And start the 24h notice clock: the user has 24 hours
-                // to change the mail, or the hourly expiry job bans and
-                // deletes the account (funded accounts are blocked only,
-                // never deleted — that rule is unchanged). Every 401
-                // EMAIL_INVALID the account gets from now on carries
-                // this deadline so the update-email popup shows it.
-                user.setEmailInvalid(true);
-                user.setEmailReoonChecked(true);
-                user.setEmailVerificationDueAt(LocalDateTime.now().plusHours(24));
-                userService.save(user);
-                log.info("super-admin manual verify: email '{}' flagged invalid by Reoon power (status='{}')",
-                        user.getEmail(), result.status());
-                throw ApiException.badRequest("EMAIL_INVALID",
-                        result.reason() != null ? result.reason()
-                                : "Your email address is invalid. Please update it to a valid email address.");
-            }
-            // INCONCLUSIVE — no state change; the super admin can retry
-            // the tap or use the verification link instead.
-            log.info("super-admin manual verify: Reoon power inconclusive for userId='{}' (status='{}')",
-                    userId, result.status());
+        if (emailOtpService.configured()) {
+            // OTP is on: send the code to the stored email. The user
+            // proves receipt by entering it on their next login — the
+            // admin cannot verify on their behalf. A fake mail never
+            // receives a code, so it can never be verified this way.
+            // Rate limits and Gmail failures surface as 429 / 502 with
+            // the mapped reason, so the panel shows what actually
+            // happened instead of a silent failure.
+            var outcome = emailOtpService.sendCode(
+                    user.getEmail().trim(), EmailOtpService.Purpose.VERIFY,
+                    EmailOtpService.clientIp(httpReq));
+            log.info("super-admin manual verify: code sent userId='{}' email='{}'",
+                    userId, user.getEmail());
             return ResponseEntity.ok(ApiResponse.<Object>ok(
-                    new ManualVerifyOutcome(false, true, result.reason())));
+                    new ManualVerifySent(outcome.sent(), outcome.email()),
+                    "Verification code sent to " + outcome.email() + "."));
         }
-        // Reoon is not configured (switch off or no key): there is no
-        // checker to ask, so the super admin's manual override marks
-        // the account verified directly, as before.
+        // OTP verification is not configured (SMTP switch off or no
+        // credentials): there is no checker to ask, so the super
+        // admin's manual override marks the account verified directly,
+        // as before.
         markVerified(user);
-        log.info("super-admin manual verify: userId='{}' email='{}' verified by hand (Reoon off)",
+        log.info("super-admin manual verify: userId='{}' email='{}' verified by hand (SMTP off)",
                 userId, user.getEmail());
         return ResponseEntity.ok(ApiResponse.<Object>ok(toStateDto(user), "Email verified."));
     }
@@ -152,11 +128,11 @@ public class SuperAdminEmailVerificationController {
         user.setEmailVerifiedAt(LocalDateTime.now());
         user.setVerificationToken(null);
         user.setEmailInvalid(false);
-        // Same restore as the verify-email link flow: the deadline is
-        // cleared and a block is lifted — a verified account has
-        // nothing pending. The pendingEmail (if any) is left alone:
-        // manual verification proves the CURRENT address, and the
-        // update-email flow still owns the new one.
+        // Same restore as the OTP verify flow: the deadline is cleared
+        // and a block is lifted — a verified account has nothing
+        // pending. The pendingEmail (if any) is left alone: manual
+        // verification proves the CURRENT address, and the update-email
+        // flow still owns the new one.
         user.setEmailVerificationDueAt(null);
         user.setAccountBlocked(false);
         userService.save(user);

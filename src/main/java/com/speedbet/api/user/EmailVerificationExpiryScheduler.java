@@ -43,20 +43,20 @@ public class EmailVerificationExpiryScheduler {
 
     private final UserRepository userRepo;
     private final EmailVerificationExpiryService expiryService;
-    private final ReoonEmailService reoonEmailService;
+    private final EmailOtpService emailOtpService;
 
     /** Hourly: expire MSport accounts past their 24h verification deadline. */
     @Scheduled(fixedRate = 3600000)
     public void expireUnverifiedAccounts() {
-        // The whole verification system is dormant when Reoon is off
-        // (switch off or no key): no blocks, no deletions. Flags and
-        // deadlines already in the DB stay as-is — enforcement resumes
-        // the moment the switch goes back on. configured() never
-        // throws, but any failure reading the setting fails OPEN
-        // (dormant) — a scheduler run must never die on it.
+        // The whole verification system is dormant when OTP verification
+        // is off (SMTP switch off or no credentials): no blocks, no
+        // deletions. Flags and deadlines already in the DB stay as-is —
+        // enforcement resumes the moment the switch goes back on.
+        // configured() never throws, but any failure reading the setting
+        // fails OPEN (dormant) — a scheduler run must never die on it.
         boolean verificationOn;
         try {
-            verificationOn = reoonEmailService.configured();
+            verificationOn = emailOtpService.configured();
         } catch (Exception e) {
             verificationOn = false;
         }
