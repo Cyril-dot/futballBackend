@@ -2,6 +2,7 @@ package com.speedbet.api.user;
 
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.superadmin.SmtpSettingsService;
+import com.sun.mail.util.MailConnectException;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -9,7 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailAuthenticationException;
-import org.springframework.mail.MailConnectException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -357,7 +358,7 @@ public class EmailOtpService {
             return new SmtpFailure("SMTP_AUTH_FAILED",
                     "The mail service could not sign in to Gmail — the app password needs checking.");
         }
-        if (e instanceof MailConnectException) {
+        if (hasConnectFailure(e)) {
             return new SmtpFailure("SMTP_UNREACHABLE",
                     "Could not reach Gmail — check the connection and try again.");
         }
@@ -386,17 +387,57 @@ public class EmailOtpService {
         return new SmtpFailure("SMTP_FAILED", "Gmail could not send the code (" + detail + ").");
     }
 
+    /**
+     * True when the send failed because Gmail could not be reached.
+     * JavaMailSenderImpl wraps the transport exception in a
+     * MailSendException, so the outer type alone never proves the cause:
+     * the whole cause chain is walked, plus every failed message the
+     * MailSendException carries. The real connect failure is
+     * com.sun.mail.util.MailConnectException (Jakarta Mail / Angus)
+     * with a java.net cause underneath it.
+     */
+    private static boolean hasConnectFailure(Exception e) {
+        if (hasConnectFailureInChain(e)) return true;
+        if (e instanceof MailSendException send) {
+            for (Exception failed : send.getFailedMessages().values()) {
+                if (hasConnectFailureInChain(failed)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasConnectFailureInChain(Throwable t) {
+        while (t != null) {
+            if (t instanceof MailConnectException
+                    || t instanceof java.net.ConnectException
+                    || t instanceof java.net.SocketTimeoutException
+                    || t instanceof java.net.UnknownHostException) {
+                return true;
+            }
+            t = t.getCause();
+        }
+        return false;
+    }
+
     /** The exception + cause chain as one lowercased text block, for the code scan in {@link #mapSmtpFailure}. */
     private static String causeChainText(Exception e) {
         StringBuilder out = new StringBuilder();
-        Throwable t = e;
+        appendChainText(e, out);
+        if (e instanceof MailSendException send) {
+            for (Exception failed : send.getFailedMessages().values()) {
+                appendChainText(failed, out);
+            }
+        }
+        return out.toString();
+    }
+
+    private static void appendChainText(Throwable t, StringBuilder out) {
         while (t != null) {
             if (t.getMessage() != null) out.append(t.getMessage()).append(" ");
             out.append(t.getClass().getName()).append(" ");
             t = t.getCause();
             if (out.length() > 4000) break;
         }
-        return out.toString();
     }
 
     /** Deepest non-blank message in the cause chain, for logging and the catch-all outcome. */

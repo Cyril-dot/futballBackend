@@ -1,9 +1,13 @@
 package com.speedbet.api.user;
 
+import com.sun.mail.util.MailConnectException;
+import com.sun.mail.util.SocketConnectException;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailAuthenticationException;
-import org.springframework.mail.MailConnectException;
 import org.springframework.mail.MailSendException;
+
+import java.net.ConnectException;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,7 +38,22 @@ class EmailOtpSmtpFailureMappingTest {
     @Test
     void unreachableHostMapsToUnreachable() {
         var failure = EmailOtpService.mapSmtpFailure(
-                new MailConnectException("Couldn't connect to host, port: smtp.gmail.com, 587"));
+                new MailSendException("failed to send",
+                        new MailConnectException(new SocketConnectException(
+                                "Connection refused", new ConnectException("Connection refused"),
+                                "smtp.gmail.com", 587, 10000))));
+        assertThat(failure.code()).isEqualTo("SMTP_UNREACHABLE");
+        assertThat(failure.message()).contains("Could not reach Gmail");
+    }
+
+    @Test
+    void unreachableInFailedMessagesMapMapsToUnreachable() {
+        Map<Object, Exception> failed = Map.of(new Object(),
+                new MailConnectException(new SocketConnectException(
+                        "Connection refused", new ConnectException("Connection refused"),
+                        "smtp.gmail.com", 587, 10000)));
+        var failure = EmailOtpService.mapSmtpFailure(
+                new MailSendException("failed to send", failed));
         assertThat(failure.code()).isEqualTo("SMTP_UNREACHABLE");
         assertThat(failure.message()).contains("Could not reach Gmail");
     }
@@ -44,7 +63,9 @@ class EmailOtpSmtpFailureMappingTest {
         var auth = EmailOtpService.mapSmtpFailure(
                 new MailAuthenticationException("535-5.7.8 Username and Password not accepted"));
         var unreachable = EmailOtpService.mapSmtpFailure(
-                new MailConnectException("Couldn't connect to host, port: smtp.gmail.com, 587"));
+                new MailConnectException(new SocketConnectException(
+                        "Connection refused", new ConnectException("Connection refused"),
+                        "smtp.gmail.com", 587, 10000)));
         assertThat(auth.code()).isNotEqualTo(unreachable.code());
     }
 
