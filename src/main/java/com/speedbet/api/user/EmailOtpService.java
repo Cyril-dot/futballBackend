@@ -108,11 +108,10 @@ public class EmailOtpService {
     }
 
     /**
-     * True when a username + app password resolve (stored or env).
-     * There is no switch any more: credentials present means ON.
-     * NEVER throws — a failure reading the settings reads as
-     * "not configured" (dormant); it must never 500 a login or a
-     * request.
+     * True when the SMTP switch is ON and a username + app password
+     * resolve (stored or env). NEVER throws — a failure reading the
+     * settings reads as "not configured" (dormant); it must never 500
+     * a login or a request.
      */
     public boolean configured() {
         try {

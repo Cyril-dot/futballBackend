@@ -13,11 +13,13 @@ import java.util.UUID;
  * 16-character Gmail app password is stored AES-256-GCM encrypted
  * (see SmtpSettingsCrypto). A missing row — or a blank username /
  * password — reads exactly as before: the Railway env values
- * (app.smtp.*) are the fallback. Credentials present means ON:
- * there is no switch any more. {@code enabled} is still stored
- * (and defaults to false) for display and back-compat, but it is
- * never consulted as a gate. MSport only: no other skin sends OTP
- * mail, so this setting changes nothing for them.
+ * (app.smtp.*) are the fallback. {@code enabled} is the master
+ * switch: OTP verification runs only when it resolves true. It is
+ * ON by default when credentials are present (see
+ * SmtpSettingsService.resolved()), and the super admin can flip it
+ * off in the panel — OFF means the whole system is dormant. MSport
+ * only: no other skin sends OTP mail, so this setting changes
+ * nothing for them.
  */
 @Entity
 @Table(name = "smtp_settings")

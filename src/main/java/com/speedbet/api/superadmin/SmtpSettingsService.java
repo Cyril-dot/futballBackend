@@ -14,12 +14,13 @@ import java.time.Instant;
  * deliberately saves a value in the panel. The Gmail app password is
  * stored AES-256-GCM encrypted and is never returned in full — only its
  * mask. {@link #configured()} is THE single gate the whole email
- * verification system consults (replacing the old Reoon gate):
- * credentials present means ON — a username + password resolving
- * (stored or env) turns verification on, with no switch to remember.
- * {@code enabled} is still stored when a row exists (and falls back
- * to the env value otherwise) for display and back-compat, but it is
- * never consulted as a gate.
+ * verification system consults (replacing the old Reoon gate): the
+ * switch must be ON and a username + password must resolve (stored or
+ * env). The switch is ON by default — a fresh row with credentials
+ * resolves enabled, and a save that leaves credentials in place does
+ * not touch the switch — but once the super admin flips it OFF it
+ * stays off until they flip it back: saving credentials never
+ * re-enables it.
  */
 @Service
 @RequiredArgsConstructor
@@ -90,7 +91,14 @@ public class SmtpSettingsService {
                 ? row.getFromAddress().trim()
                 : (envFrom == null || envFrom.isBlank() ? username : envFrom.trim());
 
-        boolean enabled = row != null && row.getEnabled() != null ? row.getEnabled() : envEnabled;
+        // The switch: a stored value wins. Never set (no row yet, or a
+        // row saved before the switch existed) resolves ON whenever
+        // credentials are present — on by default — and OFF otherwise.
+        // Once the super admin flips it off, the stored false wins and
+        // no credential save ever re-enables it.
+        boolean enabled = row != null && row.getEnabled() != null
+                ? row.getEnabled()
+                : (envEnabled || (!username.isBlank() && !password.isBlank()));
 
         return new Resolved(
                 host, port, username, password, passwordSource, from, enabled,
@@ -99,12 +107,13 @@ public class SmtpSettingsService {
     }
 
     /**
-     * True when a username + password resolve (stored or env).
-     * There is no switch any more: credentials present means ON.
-     * NEVER throws: resolving the settings reads the DB and may
-     * decrypt a stored password — either can fail (missing table,
-     * undecryptable password) and a failure here must never 500 a
-     * login or a request. Any resolution failure reads as
+     * True when the switch is ON and a username + password resolve
+     * (stored or env). The switch gates the whole system: OFF means
+     * dormant — no codes at signup, no verify popups, no money blocks,
+     * no deadlines. NEVER throws: resolving the settings reads the DB
+     * and may decrypt a stored password — either can fail (missing
+     * table, undecryptable password) and a failure here must never 500
+     * a login or a request. Any resolution failure reads as
      * "not configured" (fail open — the system is dormant); the next
      * call retries. With no credentials resolving anywhere the
      * system stays dormant and signup works without a code — mail
@@ -113,7 +122,8 @@ public class SmtpSettingsService {
     public boolean configured() {
         try {
             var resolved = resolved();
-            return resolved.username() != null && !resolved.username().isBlank()
+            return resolved.enabled()
+                    && resolved.username() != null && !resolved.username().isBlank()
                     && resolved.password() != null && !resolved.password().isBlank();
         } catch (Exception e) {
             return false;
@@ -140,12 +150,12 @@ public class SmtpSettingsService {
      * Partial update: only non-blank fields are stored, the rest keep
      * their stored value. A blank password field keeps the existing
      * stored password — there is no way to clear it from this endpoint.
-     * {@code enabled}, when present, is set as given, but it is never
-     * consulted as a gate. A save that leaves a username AND a stored
-     * password in place flips {@code enabled} on server-side, so rows
-     * saved while the switch was off turn on by themselves — credentials
-     * present means ON. Throws 400 with a plain message on any
-     * validation failure.
+     * {@code enabled}, when present, is set as given and gates the
+     * whole system; when absent the stored value is kept. A save
+     * never flips the switch by itself: credentials saved while the
+     * switch is OFF leave it OFF, and a fresh row with credentials
+     * resolves ON by default (see {@link #resolved()}). Throws 400
+     * with a plain message on any validation failure.
      */
     @Transactional
     public SmtpSettingsDtos.SettingsResponse update(
@@ -178,13 +188,6 @@ public class SmtpSettingsService {
         }
         if (req.enabled() != null) {
             row.setEnabled(req.enabled());
-        }
-        // Credentials present means ON: a save that leaves both a
-        // username and a stored password in place turns the row on,
-        // whatever the switch said before (or in this same request).
-        if (row.getUsername() != null && !row.getUsername().isBlank()
-                && row.getPasswordEncrypted() != null && !row.getPasswordEncrypted().isBlank()) {
-            row.setEnabled(true);
         }
         row.setUpdatedAt(Instant.now());
         row.setUpdatedBy(updatedBy);
