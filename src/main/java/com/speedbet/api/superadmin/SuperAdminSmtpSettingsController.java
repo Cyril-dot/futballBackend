@@ -12,14 +12,13 @@ import org.springframework.web.bind.annotation.*;
  * rule, same as the Reoon / AlphaPay settings
  * controllers). The super admin sets the Gmail SMTP credentials here
  * — host, port, Gmail address, the 16-character app password and the
- * from address. There is no switch any more: saving credentials
- * turns OTP verification on for MSport (credentials present
- * means ON); the stored {@code enabled} value is display only.
+ * from address — plus the master switch: verification runs only
+ * while the switch is ON (on by default when credentials are
+ * present; flipping it OFF turns the whole system dormant, and
+ * saving credentials never re-enables it).
  * GET /api/super-admin/settings/smtp — current settings, password masked.
- * PUT /api/super-admin/settings/smtp — save credentials; a missing or
- * blank password keeps its stored value. A save that leaves a
- * username and a password in place flips {@code enabled} on
- * server-side.
+ * PUT /api/super-admin/settings/smtp — save credentials and/or the
+ * switch; a missing or blank password keeps its stored value.
  */
 @RestController
 @RequestMapping("/api/super-admin/settings/smtp")
