@@ -159,6 +159,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         userDetails, null, userDetails.getAuthorities());
                 auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
                 SecurityContextHolder.getContext().setAuthentication(auth);
+            } else {
+                // Diagnostic: a Bearer token arrived but did not authenticate.
+                // Without this line the request silently reaches the entry
+                // point as anonymous and answers an empty 401, which the
+                // frontend reads as "session expired" — see the 2026-11-30
+                // /admin/matches/auto logout. Log the cause, never the token.
+                boolean expired;
+                try { expired = jwtService.isExpired(token); } catch (Exception e) { expired = true; }
+                log.warn("JWT not valid: uri={} method={} subject={} expired={}",
+                        req.getRequestURI(), req.getMethod(), username, expired);
             }
         }
         chain.doFilter(req, res);
