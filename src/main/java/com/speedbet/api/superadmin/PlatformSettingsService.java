@@ -41,6 +41,11 @@ public class PlatformSettingsService {
         row.setMaxWinGhs(req.maxWinGhs());
         row.setMaxWinNgn(req.maxWinNgn());
         row.setWithdrawalUnlockGhs(req.withdrawalUnlockGhs());
+        // Optional: a null minDepositNgn keeps the stored value, so older
+        // five-field saves never wipe it.
+        if (req.minDepositNgn() != null) {
+            row.setMinDepositNgn(req.minDepositNgn());
+        }
         row.setUpdatedAt(Instant.now());
         row.setUpdatedBy(updatedBy);
         return settings.save(row);

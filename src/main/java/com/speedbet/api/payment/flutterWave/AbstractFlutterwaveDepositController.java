@@ -2,10 +2,12 @@ package com.speedbet.api.payment.flutterWave;
 
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.referral.ReferralService;
+import com.speedbet.api.superadmin.FlutterwaveSettingsService;
 import com.speedbet.api.wallet.TxKind;
 import com.speedbet.api.wallet.WalletService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -101,6 +103,42 @@ public abstract class AbstractFlutterwaveDepositController {
     @Value("${app.flutterwave.webhook-hash}")
     protected String webhookHash;
 
+    /**
+     * Panel-stored Flutterwave keys (stored-else-env, same as AkwaPay).
+     * Field-injected here rather than constructor-injected because the
+     * subclasses build their own constructors via @RequiredArgsConstructor
+     * and this class is their shared parent. required=false so a context
+     * without the settings bean still starts — the env fields below are
+     * the fallback either way. A panel save takes effect on the next
+     * call, with no restart: every use below resolves fresh.
+     */
+    @Autowired(required = false)
+    protected FlutterwaveSettingsService flutterwaveSettingsService;
+
+    /**
+     * The v3 secret key for this call: the panel-stored value when one
+     * resolves, else the env value injected above. Resolution never
+     * throws (the settings service fails closed to blank) so a broken
+     * stored row can only fall back to env, never 500 a deposit or a
+     * webhook.
+     */
+    protected String resolvedSecretKey() {
+        if (flutterwaveSettingsService != null) {
+            String stored = flutterwaveSettingsService.resolvedSecretKey();
+            if (stored != null && !stored.isBlank()) return stored;
+        }
+        return secretKey;
+    }
+
+    /** Same stored-else-env resolution for the webhook secret hash. */
+    protected String resolvedWebhookHash() {
+        if (flutterwaveSettingsService != null) {
+            String stored = flutterwaveSettingsService.resolvedWebhookHash();
+            if (stored != null && !stored.isBlank()) return stored;
+        }
+        return webhookHash;
+    }
+
     @Value("${app.platform.frontend-url}")
     protected String frontendUrl;
 
@@ -116,9 +154,14 @@ public abstract class AbstractFlutterwaveDepositController {
             log.warn("Flutterwave webhook: missing verif-hash header");
             return false;
         }
+        String expectedHash = resolvedWebhookHash();
+        if (expectedHash == null || expectedHash.isBlank()) {
+            log.warn("Flutterwave webhook: no webhook hash configured — rejecting delivery");
+            return false;
+        }
         try {
             var a = incomingHash.getBytes(StandardCharsets.UTF_8);
-            var b = webhookHash.getBytes(StandardCharsets.UTF_8);
+            var b = expectedHash.getBytes(StandardCharsets.UTF_8);
             return MessageDigest.isEqual(a, b);
         } catch (Exception e) {
             log.error("Flutterwave webhook: error comparing verif-hash", e);
@@ -143,7 +186,7 @@ public abstract class AbstractFlutterwaveDepositController {
             result = (Map<String, Object>) webClientBuilder().build()
                     .get()
                     .uri(baseUrl + "/transactions/" + flwTransactionId + "/verify")
-                    .header("Authorization", "Bearer " + secretKey)
+                    .header("Authorization", "Bearer " + resolvedSecretKey())
                     .retrieve()
                     .onStatus(status -> status.isError(), clientResponse ->
                             clientResponse.bodyToMono(String.class).map(body -> {
@@ -212,7 +255,7 @@ public abstract class AbstractFlutterwaveDepositController {
             result = (Map<String, Object>) webClientBuilder().build()
                     .get()
                     .uri(baseUrl + "/transactions/verify_by_reference?tx_ref=" + encodedRef)
-                    .header("Authorization", "Bearer " + secretKey)
+                    .header("Authorization", "Bearer " + resolvedSecretKey())
                     .retrieve()
                     .onStatus(status -> status.isError(), clientResponse ->
                             clientResponse.bodyToMono(String.class).map(body -> {
@@ -285,7 +328,7 @@ public abstract class AbstractFlutterwaveDepositController {
             result = (Map<String, Object>) webClientBuilder().build()
                     .post()
                     .uri(baseUrl + "/charges?type=" + chargeType)
-                    .header("Authorization", "Bearer " + secretKey)
+                    .header("Authorization", "Bearer " + resolvedSecretKey())
                     .header("Content-Type", "application/json")
                     .bodyValue(body)
                     .retrieve()

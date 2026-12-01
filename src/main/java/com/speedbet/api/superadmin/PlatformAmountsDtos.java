@@ -13,22 +13,32 @@ public final class PlatformAmountsDtos {
             BigDecimal minStakeGhs,
             BigDecimal maxWinGhs,
             BigDecimal maxWinNgn,
-            BigDecimal withdrawalUnlockGhs) {
+            BigDecimal withdrawalUnlockGhs,
+            BigDecimal minDepositNgn) {
         public static AmountsResponse from(PlatformSetting s) {
             return new AmountsResponse(
                     s.getMinDepositGhs(),
                     s.getMinStakeGhs(),
                     s.getMaxWinGhs(),
                     s.getMaxWinNgn(),
-                    s.getWithdrawalUnlockGhs());
+                    s.getWithdrawalUnlockGhs(),
+                    // Unset reads as the env default ₦2,000 — the value
+                    // the NGN deposit and withdrawal endpoints enforce.
+                    s.getMinDepositNgn() != null ? s.getMinDepositNgn() : new BigDecimal("2000"));
         }
     }
 
+    /**
+     * All five original amounts are required; minDepositNgn is OPTIONAL
+     * — a missing or null value keeps the stored value, so older
+     * five-field saves keep working untouched.
+     */
     public record UpdateAmountsRequest(
             BigDecimal minDepositGhs,
             BigDecimal minStakeGhs,
             BigDecimal maxWinGhs,
             BigDecimal maxWinNgn,
-            BigDecimal withdrawalUnlockGhs) {
+            BigDecimal withdrawalUnlockGhs,
+            BigDecimal minDepositNgn) {
     }
 }

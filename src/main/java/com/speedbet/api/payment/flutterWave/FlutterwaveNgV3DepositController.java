@@ -3,6 +3,7 @@ package com.speedbet.api.payment.flutterWave;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.ApiResponse;
 import com.speedbet.api.referral.ReferralService;
+import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.user.User;
 import com.speedbet.api.wallet.WalletService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -91,9 +92,21 @@ public class FlutterwaveNgV3DepositController extends AbstractFlutterwaveDeposit
     private final ReferralService   referralService;
     private final WebClient.Builder webClientBuilder;
     private final ObjectMapper      objectMapper;
+    private final PlatformSettingsService platformSettings;
 
+    /** Env default for the NGN min deposit, kept so an env-set value still seeds the row. */
     @Value("${app.platform.min-deposit-amount-ngn:2000}")
-    private BigDecimal minDeposit;
+    private BigDecimal minDepositDefault;
+
+    /**
+     * The NGN min deposit for this call: the super-admin-set value on the
+     * platform row when one is saved, else the env default (₦2,000).
+     * Same pattern as the AkwaPay controller's GHS min deposit.
+     */
+    private BigDecimal minDeposit() {
+        var stored = platformSettings.current().getMinDepositNgn();
+        return stored != null ? stored : minDepositDefault;
+    }
 
     /**
      * Init-time record of who asked for each tx_ref and how much they
@@ -226,7 +239,7 @@ public class FlutterwaveNgV3DepositController extends AbstractFlutterwaveDeposit
             result = (Map<String, Object>) webClientBuilder().build()
                     .get()
                     .uri(baseUrl + "/banks/NG")
-                    .header("Authorization", "Bearer " + secretKey)
+                    .header("Authorization", "Bearer " + resolvedSecretKey())
                     .retrieve()
                     .onStatus(status -> status.isError(), clientResponse ->
                             clientResponse.bodyToMono(String.class).map(respBody -> {
@@ -320,7 +333,7 @@ public class FlutterwaveNgV3DepositController extends AbstractFlutterwaveDeposit
             result = (Map<String, Object>) webClientBuilder().build()
                     .post()
                     .uri(baseUrl + "/payments")
-                    .header("Authorization", "Bearer " + secretKey)
+                    .header("Authorization", "Bearer " + resolvedSecretKey())
                     .header("Content-Type", "application/json")
                     .bodyValue(body)
                     .retrieve()
@@ -418,8 +431,9 @@ public class FlutterwaveNgV3DepositController extends AbstractFlutterwaveDeposit
     }
 
     private void validateMin(BigDecimal amount) {
-        if (amount.compareTo(minDeposit) < 0) {
-            throw ApiException.badRequest("Minimum deposit is NGN " + minDeposit.toPlainString());
+        var min = minDeposit();
+        if (amount.compareTo(min) < 0) {
+            throw ApiException.badRequest("Minimum deposit is NGN " + min.toPlainString());
         }
     }
 

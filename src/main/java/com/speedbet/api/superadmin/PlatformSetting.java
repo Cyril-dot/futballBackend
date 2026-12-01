@@ -45,6 +45,15 @@ public class PlatformSetting {
     @Builder.Default
     private BigDecimal withdrawalUnlockGhs = new BigDecimal("600");
 
+    /**
+     * Min deposit in Naira, super-admin-set. NULL means "not set" and
+     * reads as the env default ₦2,000 everywhere — the column is
+     * deliberately nullable so older rows and older five-field saves
+     * keep working untouched.
+     */
+    @Column(name = "min_deposit_ngn")
+    private BigDecimal minDepositNgn;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 
