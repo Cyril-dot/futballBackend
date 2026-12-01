@@ -2,6 +2,7 @@ package com.speedbet.api.payment.flutterWave;
 
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.ApiResponse;
+import com.speedbet.api.common.MsportOrigin;
 import com.speedbet.api.referral.ReferralService;
 import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.user.User;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.util.retry.Retry;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -270,6 +272,7 @@ public class FlutterwaveNgV3DepositController extends AbstractFlutterwaveDeposit
     @SuppressWarnings("unchecked")
     public ResponseEntity<ApiResponse<Map<String, Object>>> initHosted(
             @AuthenticationPrincipal User user,
+            HttpServletRequest httpReq,
             @RequestBody Map<String, Object> req) {
 
         var amount = parseAmount(req);
@@ -300,8 +303,10 @@ public class FlutterwaveNgV3DepositController extends AbstractFlutterwaveDeposit
         // redirect params themselves.
         body.put("redirect_url", frontendUrl + "/deposit?method=ngv3");
         body.put("customer", customer);
+        // Hosted page shows the skin's own name — MegaSport users must never
+        // see LuckyStake on the Flutterwave checkout page.
         body.put("customizations", Map.of(
-                "title", "LuckyStake",
+                "title", MsportOrigin.isMsport(httpReq) ? "MegaSport" : "LuckyStake",
                 "description", "Wallet deposit"));
         body.put("payment_options", method.equals("opay") ? "opay" : "card,account");
         body.put("meta", Map.of("userId", user.getId().toString()));
