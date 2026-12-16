@@ -17,6 +17,21 @@ public final class MsportOrigin {
     private MsportOrigin() {
     }
 
+    /**
+     * CrownBet origin: the CrownBet frontend sends {@code X-Client:
+     * msport} like MSport, so isMsport() matches it too — this exact
+     * Origin check is what separates CrownBet-only behaviour (compulsory
+     * referral, phone-only accounts, no email verification) from MSport
+     * proper. If CrownBet moves domain, add the new origin here and to
+     * SecurityConfig's CORS allowlist together.
+     */
+    public static boolean isCrownBet(HttpServletRequest req) {
+        if (req == null) return false;
+        String origin = req.getHeader("Origin");
+        return origin != null
+                && "https://mega-lyart-six.vercel.app".equalsIgnoreCase(origin.trim());
+    }
+
     public static boolean isMsport(HttpServletRequest req) {
         if (req == null) return false;
         String client = req.getHeader("X-Client");

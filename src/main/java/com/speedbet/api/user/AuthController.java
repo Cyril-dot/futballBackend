@@ -91,11 +91,30 @@ public class AuthController {
         // other origin keeps today's behaviour (ref optional, a bad
         // code never blocks). If CrownBet moves domain, add the new
         // origin here and to SecurityConfig's CORS allowlist together.
-        String origin = httpReq.getHeader("Origin");
-        boolean crownBetOrigin = origin != null
-                && "https://mega-lyart-six.vercel.app".equalsIgnoreCase(origin.trim());
-        boolean refSupplied = req.ref() != null && !req.ref().isBlank();
-        var resolution = referralService.resolveRegistrationReferral(req.ref(), req.email());
+        boolean crownBetOrigin = MsportOrigin.isCrownBet(httpReq);
+
+        // CrownBet accounts are phone-only: email is NOT compulsory and
+        // no email OTP is involved (see the OTP block below). Every
+        // other origin keeps today's rule — a valid email is required,
+        // refused here with the same message the DTO's @NotBlank/@Email
+        // used to produce. An email supplied from CrownBet is still
+        // accepted and stored (unverified, like any non-OTP signup).
+        String email = (req.email() == null || req.email().isBlank())
+                ? null : req.email().trim().toLowerCase();
+        if (!crownBetOrigin && (email == null || !EMAIL_FORMAT.matcher(email).matches())) {
+            throw ApiException.badRequest("Valid email required");
+        }
+        if (crownBetOrigin && (req.phone() == null || req.phone().isBlank())) {
+            throw ApiException.badRequest("PHONE_REQUIRED",
+                    "A phone number is required to create your CrownBet account.");
+        }
+
+        // The CrownBet frontend sends the code as referralCode, older
+        // clients as ref — accept either.
+        String refCode = (req.ref() != null && !req.ref().isBlank())
+                ? req.ref() : req.referralCode();
+        boolean refSupplied = refCode != null && !refCode.isBlank();
+        var resolution = referralService.resolveRegistrationReferral(refCode, email);
         if (crownBetOrigin && !refSupplied) {
             throw ApiException.badRequest("REFERRAL_REQUIRED",
                     "A referral code is required to create your CrownBet account.");
@@ -116,10 +135,13 @@ public class AuthController {
         // off (SMTP not configured) the token is not required at all —
         // the system is dormant.
         boolean otpVerified = false;
-        if (MsportOrigin.isMsport(httpReq) && emailOtpService.configured()) {
+        // CrownBet is exempt: phone-only accounts have no mailbox to
+        // prove, so no otpToken is required or consumed there. MSport
+        // proper (any other msport origin) is unchanged.
+        if (!crownBetOrigin && MsportOrigin.isMsport(httpReq) && emailOtpService.configured()) {
             String token = req.otpToken();
             if (token == null || token.isBlank()
-                    || !emailOtpService.consumeSignupToken(req.email().trim().toLowerCase(), token)) {
+                    || !emailOtpService.consumeSignupToken(email, token)) {
                 throw ApiException.badRequest("OTP_REQUIRED",
                         "Verify your email first — enter the code we sent you.");
             }
@@ -132,8 +154,9 @@ public class AuthController {
         UUID refLinkId = resolution.linkId();
 
         var user = userService.register(
-                req.email(), req.password(), req.firstName(),
-                req.lastName(), req.phone(), req.country(), refLinkId
+                email, req.password(), req.firstName(),
+                req.lastName(), req.phone(), req.country(), refLinkId,
+                crownBetOrigin
         );
 
         // MSport only: the OTP proved the mailbox before the account
@@ -153,7 +176,13 @@ public class AuthController {
         // a deadline; other skins get none. Updating the email does NOT
         // extend it. And when verification is OFF (SMTP not configured)
         // no deadline is set at all — the system is dormant.
-        if (MsportOrigin.isMsport(httpReq) && user.getRole() == UserRole.USER
+        // CrownBet never gets a deadline: phone-only accounts have no
+        // email to verify (they are created emailVerified=true), and a
+        // CrownBet signup that did supply an email must not be put on
+        // the MSport 24h clock either. If that account later signs in
+        // on MSport proper, the login path starts its clock then, as
+        // for any pre-existing unverified account.
+        if (!crownBetOrigin && MsportOrigin.isMsport(httpReq) && user.getRole() == UserRole.USER
                 && emailOtpService.configured() && !otpVerified) {
             user.setEmailVerificationDueAt(LocalDateTime.now().plusHours(24));
             userService.save(user);
@@ -161,8 +190,8 @@ public class AuthController {
 
         if (refLinkId != null) referralService.attributeUser(refLinkId, user.getId());
 
-        log.info("register: success for email='{}' refSupplied={} refValid={}",
-                req.email(), refSupplied, resolution.refValid());
+        log.info("register: success for email='{}' phone='{}' refSupplied={} refValid={}",
+                email, user.getPhone(), refSupplied, resolution.refValid());
         return ResponseEntity.ok(ApiResponse.ok(
                 buildAuthResponse(user, res, refSupplied ? resolution.refValid() : null)));
     }
@@ -173,10 +202,14 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.LoginRequest req,
             HttpServletResponse res) {
         // Email or phone number: new clients send identifier, older ones
-        // only send email — both land here.
+        // only send email, CrownBet may send phone — all land here, and
+        // a phone typed into the email field works too (resolution is
+        // by shape, not by field name).
         String identifier = req.identifier() != null && !req.identifier().isBlank()
                 ? req.identifier().trim()
-                : req.email();
+                : req.email() != null && !req.email().isBlank()
+                        ? req.email().trim()
+                        : req.phone();
         if (identifier == null || identifier.isBlank()) {
             throw ApiException.badRequest("Email or phone number is required");
         }
@@ -197,6 +230,7 @@ public class AuthController {
         // verification is OFF (SMTP not configured) — a blocked
         // account is not enforced while off.
         if (user.isAccountBlocked() && MsportOrigin.isMsport(httpReq)
+                && !MsportOrigin.isCrownBet(httpReq)
                 && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.forbidden("ACCOUNT_BLOCKED",
@@ -210,6 +244,7 @@ public class AuthController {
         // today. Skipped entirely while verification is OFF (SMTP not
         // configured) — a flagged account is not enforced while off.
         if (user.isEmailInvalid() && MsportOrigin.isMsport(httpReq)
+                && !MsportOrigin.isCrownBet(httpReq)
                 && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.unauthorized("EMAIL_INVALID",
@@ -231,8 +266,14 @@ public class AuthController {
         // must never 500 a login. And when verification is OFF (SMTP
         // not configured) no deadline is set at all — the system is
         // dormant, so no deadline can accumulate while off.
+        // Phone-only CrownBet accounts (email == null) never get a
+        // deadline, whichever skin they sign in on — there is no
+        // mailbox to verify. They are also created emailVerified=true,
+        // so this is belt-and-braces against the expiry job.
         if (MsportOrigin.isMsport(httpReq)
+                && !MsportOrigin.isCrownBet(httpReq)
                 && user.getRole() == UserRole.USER
+                && user.getEmail() != null
                 && !user.isEmailVerified()
                 && !user.isEmailInvalid()
                 && user.getEmailVerificationDueAt() == null
@@ -268,6 +309,7 @@ public class AuthController {
         // Skipped while verification is OFF — a blocked account is not
         // enforced while off.
         if (user.isAccountBlocked() && MsportOrigin.isMsport(req)
+                && !MsportOrigin.isCrownBet(req)
                 && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.forbidden("ACCOUNT_BLOCKED",
@@ -279,6 +321,7 @@ public class AuthController {
         // Skipped while verification is OFF — a flagged account is not
         // enforced while off.
         if (user.isEmailInvalid() && MsportOrigin.isMsport(req)
+                && !MsportOrigin.isCrownBet(req)
                 && emailOtpService.configured()) {
             clearRefreshCookie(res);
             throw ApiException.unauthorized("EMAIL_INVALID",

@@ -118,26 +118,99 @@ public class UserService implements UserDetailsService {
         return out.stream().distinct().toList();
     }
 
+    /**
+     * Canonical Ghana phone form: local 0XXXXXXXXX (10 digits) — the
+     * form most existing accounts already store, and the form MoMo
+     * numbers are typed in. Accepts 024…, 23324…, +23324… and the
+     * bare 9-digit 24… (separators stripped). Returns null for
+     * anything else, including non-Ghana numbers.
+     */
+    static String normalizeGhanaPhone(String raw) {
+        if (raw == null) return null;
+        String cleaned = raw.trim().replaceAll("[\\s\\-()]", "");
+        String national;
+        if (cleaned.startsWith("+233")) {
+            national = cleaned.substring(4);
+        } else if (cleaned.startsWith("233") && cleaned.length() == 12) {
+            national = cleaned.substring(3);
+        } else if (cleaned.startsWith("0") && cleaned.length() == 10) {
+            national = cleaned.substring(1);
+        } else if (cleaned.length() == 9) {
+            national = cleaned;
+        } else {
+            return null;
+        }
+        if (national.length() != 9 || !national.chars().allMatch(Character::isDigit)
+                || !(national.startsWith("2") || national.startsWith("5"))) {
+            return null;
+        }
+        return "0" + national;
+    }
+
     // ─── Registration ─────────────────────────────────────────────────────────
 
     @Transactional
     public User register(String email, String password, String firstName, String lastName,
                          String phone, String country, UUID referredViaLinkId) {
-        log.info("register: attempt for email='{}'", email);
+        return register(email, password, firstName, lastName, phone, country,
+                referredViaLinkId, false);
+    }
 
-        if (userRepo.existsByEmail(email)) {
-            log.warn("register: email '{}' already registered", email);
+    /**
+     * Registration. When {@code crownBetPhoneAccount} is true (CrownBet
+     * origin only — AuthController decides), the account is phone-only:
+     * email may be null, the phone is required, normalised to the local
+     * Ghana form (0XXXXXXXXX) and must not already belong to any account
+     * on any skin (phone is the login identifier, so a duplicate would
+     * make phone login ambiguous — findByIdentifier resolves a shared
+     * phone to nobody). The account is created emailVerified=true with
+     * no verification deadline: there is no mailbox to verify, and the
+     * flag is what keeps the MSport email gates (CrownBet sends
+     * X-Client: msport) — money block, 24h deadline, expiry deletion —
+     * from ever touching it. Every other origin keeps today's behaviour
+     * exactly: email required by the controller, phone stored as typed,
+     * duplicates allowed.
+     */
+    @Transactional
+    public User register(String email, String password, String firstName, String lastName,
+                         String phone, String country, UUID referredViaLinkId,
+                         boolean crownBetPhoneAccount) {
+        log.info("register: attempt for email='{}' crownBetPhone={}", email, crownBetPhoneAccount);
+
+        String normalizedEmail = (email == null || email.isBlank())
+                ? null : email.toLowerCase().trim();
+        if (normalizedEmail != null && userRepo.existsByEmail(normalizedEmail)) {
+            log.warn("register: email '{}' already registered", normalizedEmail);
             throw ApiException.conflict("Email already registered");
+        }
+
+        String storedPhone = phone;
+        if (crownBetPhoneAccount) {
+            storedPhone = normalizeGhanaPhone(phone);
+            if (storedPhone == null) {
+                throw ApiException.badRequest("PHONE_INVALID",
+                        "Enter a valid Ghana phone number (e.g. 0241234567).");
+            }
+            // Duplicate check across every form the number could have
+            // been stored in by another skin (typed, +233…, 233…).
+            for (String candidate : phoneCandidates(storedPhone)) {
+                if (!userRepo.findByPhone(candidate).isEmpty()) {
+                    log.warn("register: phone '{}' already registered", storedPhone);
+                    throw ApiException.conflict(
+                            "This phone number is already registered. Log in instead.");
+                }
+            }
         }
 
         var now = LocalDateTime.now();
 
         var user = User.builder()
-                .email(email.toLowerCase().trim())
+                .email(normalizedEmail)
                 .passwordHash(passwordEncoder.encode(password))
                 .firstName(firstName)
                 .lastName(lastName)
-                .phone(phone)
+                .phone(storedPhone)
+                .emailVerified(crownBetPhoneAccount && normalizedEmail == null)
                 .country(country)
                 .role(UserRole.USER)
                 .status(UserStatus.ACTIVE)

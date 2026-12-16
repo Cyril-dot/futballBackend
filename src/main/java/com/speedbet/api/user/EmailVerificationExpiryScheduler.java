@@ -65,7 +65,7 @@ public class EmailVerificationExpiryScheduler {
             return;
         }
         List<User> candidates = userRepo
-                .findByRoleAndEmailVerificationDueAtBeforeAndEmailVerifiedFalseAndAccountBlockedFalse(
+                .findByRoleAndEmailVerificationDueAtBeforeAndEmailVerifiedFalseAndAccountBlockedFalseAndEmailIsNotNull(
                         UserRole.USER, LocalDateTime.now());
         if (candidates.isEmpty()) {
             log.info("email-expiry: no accounts past their verification deadline, done.");

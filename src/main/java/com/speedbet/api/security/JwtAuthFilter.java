@@ -89,7 +89,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         && user.isEmailInvalid()
                         && user.getRole() == UserRole.USER
                         && !req.getRequestURI().startsWith("/api/auth/")
-                        && MsportOrigin.isMsport(req)) {
+                        && MsportOrigin.isMsport(req)
+                        && !MsportOrigin.isCrownBet(req)) {
                     // Clear with the same SameSite=None; Secure attributes
                     // the cookie was set with, or the browser ignores it.
                     res.addHeader("Set-Cookie", ResponseCookie.from("refreshToken", "")
@@ -125,7 +126,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         && user.isAccountBlocked()
                         && user.getRole() == UserRole.USER
                         && !req.getRequestURI().startsWith("/api/auth/")
-                        && MsportOrigin.isMsport(req)) {
+                        && MsportOrigin.isMsport(req)
+                        && !MsportOrigin.isCrownBet(req)) {
                     // Clear with the same SameSite=None; Secure attributes
                     // the cookie was set with, or the browser ignores it.
                     res.addHeader("Set-Cookie", ResponseCookie.from("refreshToken", "")
@@ -151,6 +153,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         && !user.isEmailInvalid()
                         && user.getRole() == UserRole.USER
                         && MsportOrigin.isMsport(req)
+                        && !MsportOrigin.isCrownBet(req)
                         && isMoneyInitiating(req)) {
                     res.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     res.setContentType("application/json");

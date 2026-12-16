@@ -28,7 +28,9 @@ public interface UserRepository extends JpaRepository<User, UUID>,
      * EmailVerificationExpiryScheduler — staff never have a deadline,
      * so the role filter is belt-and-braces.
      */
-    List<User> findByRoleAndEmailVerificationDueAtBeforeAndEmailVerifiedFalseAndAccountBlockedFalse(
+    // EmailIsNotNull: phone-only CrownBet accounts can never be
+    // expiry candidates, whatever their flags say.
+    List<User> findByRoleAndEmailVerificationDueAtBeforeAndEmailVerifiedFalseAndAccountBlockedFalseAndEmailIsNotNull(
             UserRole role, LocalDateTime now);
 
     /**

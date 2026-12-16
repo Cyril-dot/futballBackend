@@ -42,7 +42,12 @@ public class User implements UserDetails {
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(unique = true, nullable = false)
+    // Nullable: CrownBet accounts are phone-only and carry no email.
+    // Unique stays — Postgres allows many NULLs under a unique
+    // constraint, so phone-only accounts never collide. The live
+    // column's NOT NULL is dropped at startup by
+    // UsersEmailNullableSync (ddl-auto=update never drops it).
+    @Column(unique = true)
     private String email;
 
     private String phone;
@@ -209,7 +214,10 @@ public class User implements UserDetails {
     }
     @JsonIgnore
     @Override public String getPassword()               { return passwordHash; }
-    @Override public String getUsername()               { return email; }
+    // JWT subject: the email, or the phone for phone-only CrownBet
+    // accounts (email is null). Login/refresh resolve either form
+    // back to the account via UserService.findByIdentifier.
+    @Override public String getUsername()               { return email != null ? email : phone; }
     @Override public boolean isAccountNonExpired()      { return true; }
     @Override public boolean isAccountNonLocked()       { return status != UserStatus.LOCKED; }
     @Override public boolean isCredentialsNonExpired()  { return true; }

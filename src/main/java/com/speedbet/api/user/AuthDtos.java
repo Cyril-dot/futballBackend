@@ -8,16 +8,26 @@ import java.time.LocalDateTime;
 
 public class AuthDtos {
 
+    /**
+     * Registration. Email is optional at the DTO level because CrownBet
+     * accounts are phone-only (no email field at all); AuthController
+     * still requires a valid email for every other origin, exactly as
+     * before. {@code @Email} alone passes when the field is absent/null.
+     * {@code referralCode} is the CrownBet frontend's name for the same
+     * code older clients send as {@code ref} — either is accepted.
+     */
     public record RegisterRequest(
-            @Email(message = "Valid email required") @NotBlank String email,
+            @Email(message = "Valid email required") String email,
             @NotBlank @Size(min = 6, message = "Password must be at least 6 characters") String password,
             @NotBlank String firstName,
             @NotBlank String lastName,
             String phone,
             String country,
             String ref,
-            /** One-time token issued by POST /api/auth/verify-otp (purpose signup). Required on MSport when OTP verification is on. */
-            String otpToken
+            /** One-time token issued by POST /api/auth/verify-otp (purpose signup). Required on MSport when OTP verification is on. Never required on CrownBet (phone-only accounts). */
+            String otpToken,
+            /** Alias for {@code ref} sent by the CrownBet frontend. */
+            String referralCode
     ) {}
 
     /**
@@ -29,7 +39,9 @@ public class AuthDtos {
     public record LoginRequest(
             String identifier,
             String email,
-            @NotBlank String password
+            @NotBlank String password,
+            /** Phone-number alias: clients may send the typed phone here instead of identifier/email. All three are accepted. */
+            String phone
     ) {}
 
     public record AuthResponse(
