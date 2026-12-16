@@ -49,6 +49,24 @@ public interface TransactionRepository
 
     long countByWalletId(UUID walletId);
 
+    boolean existsByWalletIdAndKind(UUID walletId, TxKind kind);
+
+    /**
+     * CrownBet first-deposit bonus: how many real user deposits this
+     * wallet already has. Super-admin add-funds rows are DEPOSIT-kind
+     * for reporting, but they are not the user depositing, so they
+     * neither trigger nor consume the first-deposit bonus. Postgres
+     * jsonb ->> on metadata, same assumption as findDepositsByProviderSince.
+     */
+    @Query(
+            value = "SELECT count(*) FROM transactions t " +
+                    "WHERE t.wallet_id = :walletId " +
+                    "AND t.kind = 'DEPOSIT' " +
+                    "AND (t.metadata ->> 'source') IS DISTINCT FROM 'SUPER_ADMIN'",
+            nativeQuery = true
+    )
+    long countUserDepositsByWalletId(@Param("walletId") UUID walletId);
+
     Page<Transaction> findByWalletIdAndKindOrderByCreatedAtDesc(
             UUID walletId, TxKind kind, Pageable pageable);
 

@@ -512,7 +512,7 @@ public class KorapayMobileMoneyPayment {
         log.info("handleDeposit: userId='{}' amount={} ref='{}'", userId, amount, ref);
         try {
             walletService.credit(userId, amount, TxKind.DEPOSIT, ref,
-                    Map.of("provider", "korapay", "reference", ref));
+                    Map.of("provider", "korapay", "reference", ref, "currency", "GHS"));
             log.info("handleDeposit: GHS {} credited to userId='{}' ref='{}'", amount, userId, ref);
         } catch (ApiException ex) {
             if (ex.getStatus().value() == 409) {

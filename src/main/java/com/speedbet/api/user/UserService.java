@@ -215,6 +215,11 @@ public class UserService implements UserDetailsService {
                 .role(UserRole.USER)
                 .status(UserStatus.ACTIVE)
                 .referredViaLinkId(referredViaLinkId)
+                // CrownBet origin registrations are marked as CrownBet
+                // accounts (scopes the 50% first-deposit bonus and any
+                // future CrownBet-only money rules; deposit webhooks
+                // carry no Origin, so the skin lives on the account).
+                .crownBet(crownBetPhoneAccount)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();

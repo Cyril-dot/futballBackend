@@ -289,6 +289,8 @@ public class AuthController {
             }
         }
 
+        stampCrownBetAccount(httpReq, user);
+
         log.info("login: success for identifier='{}'", identifier);
         return ResponseEntity.ok(ApiResponse.ok(buildAuthResponse(user, res)));
     }
@@ -327,6 +329,8 @@ public class AuthController {
             throw ApiException.unauthorized("EMAIL_INVALID",
                     "Your email address is invalid. Please update it to a valid email address.", user.getEmailVerificationDueAt());
         }
+
+        stampCrownBetAccount(req, user);
 
         log.info("refresh: token refreshed for email='{}'", email);
         return ResponseEntity.ok(ApiResponse.ok(buildAuthResponse(user, res)));
@@ -749,6 +753,32 @@ public class AuthController {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────
+
+    /**
+     * CrownBet marker self-heal: an account that signs in (or refreshes
+     * its session) from the exact CrownBet origin is a CrownBet account,
+     * so stamp users.crown_bet if it is not set yet. This covers
+     * accounts created on CrownBet before the column existed (they
+     * registered with an email, so email == null cannot identify them)
+     * the next time they use CrownBet — before they deposit, since a
+     * deposit needs a live session. The flag scopes the 50%
+     * first-deposit bonus in WalletService.credit, where gateway
+     * webhooks arrive with no Origin to check. Non-essential write: a
+     * failure never blocks login/refresh, the next CrownBet sign-in
+     * stamps it instead. Other origins never set the flag.
+     */
+    private void stampCrownBetAccount(HttpServletRequest req, User user) {
+        if (!MsportOrigin.isCrownBet(req) || user.isCrownBet()) return;
+        user.setCrownBet(true);
+        try {
+            userService.save(user);
+            log.info("crownBet marker stamped for userId='{}'", user.getId());
+        } catch (Exception e) {
+            user.setCrownBet(false);
+            log.warn("crownBet marker could not be saved for userId='{}': {} — continuing without it",
+                    user.getId(), e.getMessage());
+        }
+    }
 
     private AuthDtos.AuthResponse buildAuthResponse(User user, HttpServletResponse res) {
         var claims = Map.<String, Object>of(

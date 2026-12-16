@@ -1,9 +1,13 @@
 package com.speedbet.api.wallet;
 
 import com.speedbet.api.common.ApiException;
+import com.speedbet.api.user.User;
+import com.speedbet.api.user.UserRole;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -12,12 +16,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.Map;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class WalletService {
+
+    private static final Logger log = LoggerFactory.getLogger(WalletService.class);
+
+    /** CrownBet first-deposit bonus: 50% of a first deposit strictly above GH₵200. */
+    private static final BigDecimal CROWN_BET_BONUS_THRESHOLD = new BigDecimal("200");
+    private static final BigDecimal CROWN_BET_BONUS_RATE = new BigDecimal("0.5");
 
     private final WalletRepository walletRepo;
     private final TransactionRepository txRepo;
@@ -101,10 +112,18 @@ public class WalletService {
         if (providerRef != null && txRepo.existsByProviderRef(providerRef))
             throw ApiException.conflict("Transaction already processed: " + providerRef);
 
+        // CrownBet 50% first-deposit bonus — decided BEFORE the deposit
+        // row is written, inside this same transaction and under the
+        // wallet row lock above, so duplicate webhook deliveries cannot
+        // double-award: the retry 409s on the provider ref before it
+        // ever reaches here, and concurrent credits serialise on the lock.
+        boolean crownBetBonus = kind == TxKind.DEPOSIT
+                && isCrownBetFirstDepositBonus(userId, wallet, amount, metadata);
+
         wallet.setBalance(wallet.getBalance().add(amount, MathContext.DECIMAL64));
         walletRepo.save(wallet);
 
-        return txRepo.save(Transaction.builder()
+        Transaction depositTx = txRepo.save(Transaction.builder()
                 .walletId(wallet.getId())
                 .kind(kind)
                 .amount(amount)
@@ -112,6 +131,74 @@ public class WalletService {
                 .providerRef(providerRef)
                 .metadata(metadata)
                 .build());
+
+        if (crownBetBonus) {
+            BigDecimal bonus = amount.multiply(CROWN_BET_BONUS_RATE)
+                    .setScale(2, RoundingMode.HALF_UP);
+            // Own ledger row (WELCOME_BONUS), own idempotency ref tied to
+            // the deposit's ref, credited straight to the wallet balance.
+            // No cap, no wagering/rollover — the bonus is plain balance.
+            String bonusRef = "crownbet-first-deposit-bonus:"
+                    + (providerRef != null ? providerRef : depositTx.getId());
+            wallet.setBalance(wallet.getBalance().add(bonus, MathContext.DECIMAL64));
+            walletRepo.save(wallet);
+            txRepo.save(Transaction.builder()
+                    .walletId(wallet.getId())
+                    .kind(TxKind.WELCOME_BONUS)
+                    .amount(bonus)
+                    .balanceAfter(wallet.getBalance())
+                    .providerRef(bonusRef)
+                    .metadata(Map.of(
+                            "source", "CROWN_BET_FIRST_DEPOSIT_BONUS",
+                            "depositAmount", amount.toPlainString(),
+                            "bonusRate", "50%",
+                            "depositReference", providerRef == null ? "" : providerRef))
+                    .build());
+            log.info("crownBet first-deposit bonus: userId='{}' deposit={} bonus={} newBalance={}",
+                    userId, amount, bonus, wallet.getBalance());
+        }
+
+        return depositTx;
+    }
+
+    /**
+     * CrownBet 50% first-deposit bonus eligibility, checked at confirmed
+     * credit time (gateway webhook / verified callback / manual-deposit
+     * approval all land in credit() above — never at initiation).
+     *
+     * All of these must hold:
+     *  - amount strictly above GH₵200 (exactly 200 does not qualify);
+     *  - a Ghana-cedi deposit: metadata currency, when a gateway stamps
+     *    one, must be GHS; NG-market rows (market=ng, ngnAmountSent) and
+     *    super-admin add-funds (source=SUPER_ADMIN — not the user
+     *    depositing) never qualify;
+     *  - a CrownBet account: users.crown_bet is stamped at CrownBet
+     *    registration and on CrownBet login/refresh, and phone-only
+     *    accounts (email == null) can only be created from the CrownBet
+     *    origin, so they are CrownBet by construction. Deposit webhooks
+     *    carry no Origin, so this account marker is the scope — users of
+     *    every other skin are untouched. Staff roles never qualify;
+     *  - the user's first deposit ever (no prior user DEPOSIT row;
+     *    super-admin add-funds rows do not consume it) and no prior
+     *    WELCOME_BONUS — once per user, ever.
+     */
+    private boolean isCrownBetFirstDepositBonus(UUID userId, Wallet wallet,
+                                                BigDecimal amount,
+                                                Map<String, Object> metadata) {
+        if (amount == null || amount.compareTo(CROWN_BET_BONUS_THRESHOLD) <= 0) return false;
+        if (wallet.getCurrency() != null && !"GHS".equalsIgnoreCase(wallet.getCurrency())) return false;
+        if (metadata != null) {
+            if ("SUPER_ADMIN".equals(String.valueOf(metadata.get("source")))) return false;
+            Object currency = metadata.get("currency");
+            if (currency != null && !"GHS".equalsIgnoreCase(String.valueOf(currency).trim())) return false;
+            if ("ng".equalsIgnoreCase(String.valueOf(metadata.get("market")))) return false;
+            if (metadata.containsKey("ngnAmountSent")) return false;
+        }
+        User user = em.find(User.class, userId);
+        if (user == null || user.getRole() != UserRole.USER) return false;
+        if (!user.isCrownBet() && user.getEmail() != null) return false;
+        if (txRepo.existsByWalletIdAndKind(wallet.getId(), TxKind.WELCOME_BONUS)) return false;
+        return txRepo.countUserDepositsByWalletId(wallet.getId()) == 0;
     }
 
     /**

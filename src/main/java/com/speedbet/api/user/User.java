@@ -165,6 +165,26 @@ public class User implements UserDetails {
     @Setter(AccessLevel.NONE)
     private Boolean accountBlocked = false;
 
+    /**
+     * CrownBet account marker: true when the account registered from
+     * the CrownBet origin, or first signed in / refreshed a session
+     * from it (accounts created before this column existed). This is
+     * what scopes CrownBet-only money behaviour — the 50% first-deposit
+     * bonus — to CrownBet users on the shared backend: deposit credits
+     * arrive via gateway webhooks with no Origin, so the skin has to be
+     * remembered on the account, not read off the credit request.
+     * Other skins never set this. Phone-only CrownBet accounts
+     * (email == null) are CrownBet by construction even before this
+     * flag is stamped. Boolean + null-safe accessor like the
+     * verification flags below: ddl-auto=update adds the column with
+     * no default, leaving existing rows NULL.
+     */
+    @Column(name = "crown_bet")
+    @Builder.Default
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Boolean crownBet = false;
+
     @JsonIgnore
     @Column(name = "verification_token")
     private String verificationToken;
@@ -201,12 +221,15 @@ public class User implements UserDetails {
     public void setEmailReoonChecked(boolean emailReoonChecked) { this.emailReoonChecked = emailReoonChecked; }
     public boolean isAccountBlocked() { return Boolean.TRUE.equals(accountBlocked); }
     public void setAccountBlocked(boolean accountBlocked) { this.accountBlocked = accountBlocked; }
+    public boolean isCrownBet() { return Boolean.TRUE.equals(crownBet); }
+    public void setCrownBet(boolean crownBet) { this.crownBet = crownBet; }
 
     @PostLoad
     protected void normalizeNullFlags() {
         if (emailInvalid == null) emailInvalid = false;
         if (emailReoonChecked == null) emailReoonChecked = false;
         if (accountBlocked == null) accountBlocked = false;
+        if (crownBet == null) crownBet = false;
     }
 
     @Override public Collection<? extends GrantedAuthority> getAuthorities() {
