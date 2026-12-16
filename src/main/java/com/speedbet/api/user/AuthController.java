@@ -82,6 +82,29 @@ public class AuthController {
             HttpServletResponse res) {
         log.info("register: request received for email='{}'", req.email());
 
+        // CrownBet only: a referral code is compulsory and must resolve
+        // to a valid link. Scoped by exact Origin because CrownBet sends
+        // X-Client: msport like the original MSport skin, so X-Client
+        // cannot separate them — Origin can, and no other skin sends
+        // this one. Checked BEFORE the OTP token below is consumed, so
+        // a refused signup does not burn the one-time token. Every
+        // other origin keeps today's behaviour (ref optional, a bad
+        // code never blocks). If CrownBet moves domain, add the new
+        // origin here and to SecurityConfig's CORS allowlist together.
+        String origin = httpReq.getHeader("Origin");
+        boolean crownBetOrigin = origin != null
+                && "https://mega-lyart-six.vercel.app".equalsIgnoreCase(origin.trim());
+        boolean refSupplied = req.ref() != null && !req.ref().isBlank();
+        var resolution = referralService.resolveRegistrationReferral(req.ref(), req.email());
+        if (crownBetOrigin && !refSupplied) {
+            throw ApiException.badRequest("REFERRAL_REQUIRED",
+                    "A referral code is required to create your CrownBet account.");
+        }
+        if (crownBetOrigin && !resolution.refValid()) {
+            throw ApiException.badRequest("REFERRAL_INVALID",
+                    "That referral code isn't valid — check it and try again.");
+        }
+
         // MSport only: no account is created until the mailbox is proved
         // with the emailed 6-digit code. The frontend sends the code
         // first (POST /api/auth/send-otp, purpose signup), the user
@@ -103,11 +126,9 @@ public class AuthController {
             otpVerified = true;
         }
 
-        // A bad referral code never blocks registration: it resolves to no
-        // attribution plus refValid=false, and the frontend shows the
-        // "not recognised — you can still continue" message.
-        boolean refSupplied = req.ref() != null && !req.ref().isBlank();
-        var resolution = referralService.resolveRegistrationReferral(req.ref(), req.email());
+        // Referral resolution happened above (before OTP consumption).
+        // Outside CrownBet a bad code still never blocks registration:
+        // it resolves to no attribution plus refValid=false.
         UUID refLinkId = resolution.linkId();
 
         var user = userService.register(
