@@ -5,6 +5,7 @@ import com.speedbet.api.affiliate.AffiliateCommissionService;
 import com.speedbet.api.bet.CurrencyResolver;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.user.UserRepository;
+import com.speedbet.api.user.UserRole;
 import com.speedbet.api.user.UserStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,15 +66,56 @@ public class ReferralService {
 
     // ─── Link Resolution ──────────────────────────────────────────────────────
 
+    @Transactional
     public Optional<UUID> findLinkIdByCode(String code) {
-        Optional<UUID> result = linkRepo.findValidByCode(code, Instant.now())
+        Optional<UUID> result = findValidLinkByCode(code)
                 .map(ReferralLink::getId);
         log.info("findLinkIdByCode: code={} found={}", code, result.isPresent());
         return result;
     }
 
+    /**
+     * Resolves a code to a usable link, self-healing an orphaned admin link:
+     * an ADMIN/SUPER_ADMIN whose only link sits inactive/expired in the DB
+     * (legacy creation paths) gets that link reactivated on presentation, so
+     * the code they were given validates at signup with no manual SQL.
+     * Intentionally deactivated old links stay dead: healing only happens
+     * when the owner has NO other valid active link (upgrade cleanup always
+     * leaves a fresh active link behind, so old codes never resurrect).
+     */
+    @Transactional
     public Optional<ReferralLink> findValidLinkByCode(String code) {
-        return linkRepo.findValidByCode(code, Instant.now());
+        if (code == null || code.isBlank()) return Optional.empty();
+        Optional<ReferralLink> valid = linkRepo.findValidByCode(code, Instant.now());
+        if (valid.isPresent()) return valid;
+        return linkRepo.findByCode(code)
+                .flatMap(this::healOrphanedAdminLink);
+    }
+
+    private boolean isUsable(ReferralLink link) {
+        return link.isActive()
+                && (link.getExpiresAt() == null || link.getExpiresAt().isAfter(Instant.now()));
+    }
+
+    private boolean isAdminOwner(UUID userId) {
+        return userRepo.findById(userId)
+                .map(u -> u.getRole() == UserRole.ADMIN || u.getRole() == UserRole.SUPER_ADMIN)
+                .orElse(false);
+    }
+
+    /** Reactivates {@code link} iff its admin owner has no usable link. */
+    private Optional<ReferralLink> healOrphanedAdminLink(ReferralLink link) {
+        if (isUsable(link)) return Optional.of(link);
+        if (!isAdminOwner(link.getAdminId())) return Optional.empty();
+        boolean hasUsable = linkRepo.findByAdminId(link.getAdminId()).stream()
+                .anyMatch(this::isUsable);
+        if (hasUsable) return Optional.empty();
+        link.setActive(true);
+        link.setExpiresAt(null);
+        ReferralLink healed = linkRepo.save(link);
+        log.info("healOrphanedAdminLink: reactivated linkId={} code={} for adminId={} (admin had no usable link)",
+                healed.getId(), healed.getCode(), healed.getAdminId());
+        return Optional.of(healed);
     }
 
     /**
@@ -91,7 +133,7 @@ public class ReferralService {
      */
     public record ReferralResolution(UUID linkId, boolean refValid) {}
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ReferralResolution resolveRegistrationReferral(String code, String email) {
         if (code == null || code.isBlank()) return new ReferralResolution(null, true);
         ReferralLink link = findValidLinkByCode(code).orElse(null);
@@ -419,8 +461,27 @@ public class ReferralService {
 
     // ─── Queries ──────────────────────────────────────────────────────────────
 
+    /**
+     * Lists an owner's links, self-healing an orphaned admin link first:
+     * an admin with links but none usable gets their most recent link
+     * reactivated (active, no expiry), so the Affiliate tab shows ACTIVE
+     * and the code works — no manual SQL. Owners with a usable link are
+     * untouched, so intentionally deactivated old links stay inactive.
+     */
+    @Transactional
     public List<ReferralLink> getLinksForAdmin(UUID adminId) {
-        return linkRepo.findByAdminId(adminId);
+        List<ReferralLink> links = linkRepo.findByAdminId(adminId);
+        if (!links.isEmpty()
+                && links.stream().noneMatch(this::isUsable)
+                && isAdminOwner(adminId)) {
+            links.stream()
+                    .max(java.util.Comparator.comparing(
+                            ReferralLink::getCreatedAt,
+                            java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                    .ifPresent(this::healOrphanedAdminLink);
+            return linkRepo.findByAdminId(adminId);
+        }
+        return links;
     }
 
     public List<Referral> getReferralsForAdmin(UUID adminId) {
