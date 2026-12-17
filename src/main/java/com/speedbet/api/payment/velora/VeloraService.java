@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.MsportOrigin;
 import com.speedbet.api.referral.ReferralService;
+import com.speedbet.api.superadmin.GhanaGatewayService;
 import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.superadmin.VeloraSettingsService;
 import com.speedbet.api.user.User;
@@ -66,6 +67,7 @@ public class VeloraService {
     private static final String REF_PREFIX = "cbvl-";
 
     private final VeloraSettingsService settingsService;
+    private final GhanaGatewayService ghanaGateway;
     private final VeloraDepositRepository deposits;
     private final WalletService walletService;
     private final ReferralService referralService;
@@ -86,6 +88,11 @@ public class VeloraService {
             throw ApiException.forbidden("VELORA_CROWNBET_ONLY",
                     "Velora deposits are only available on CrownBet.");
         }
+        // Single-active Ghana gateway: Velora deposits are refused
+        // (409 GATEWAY_INACTIVE) while AkwaPay is active. Status and
+        // callback completion are never blocked, so in-flight
+        // payments still credit after a switch.
+        ghanaGateway.requireVeloraActive();
 
         VeloraSettingsService.Resolved cfg = settingsService.resolvedOrNull();
         if (cfg == null || cfg.secretKey() == null || cfg.secretKey().isBlank()
