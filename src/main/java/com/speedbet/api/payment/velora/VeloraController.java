@@ -2,6 +2,7 @@ package com.speedbet.api.payment.velora;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.speedbet.api.common.ApiResponse;
+import com.speedbet.api.common.MsportOrigin;
 import com.speedbet.api.superadmin.VeloraSettingsService;
 import com.speedbet.api.user.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,8 +51,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class VeloraController {
 
-    /** CrownBet wallet page (path route /gh/wallet — the frontend has no hash routing). */
-    static final String WALLET_PAGE_URL = "https://mega-lyart-six.vercel.app/gh/wallet";
+    /** CrownBet wallet page (path route /gh/wallet — the frontend has no hash routing).
+     *  Default landing after Velora checkout; when the browser return
+     *  names another CrownBet origin it lands there instead. */
+    static final String DEFAULT_CROWNBET_ORIGIN = "https://www.crownnbet.site";
+    static final String WALLET_PAGE_URL = DEFAULT_CROWNBET_ORIGIN + "/gh/wallet";
 
     private final VeloraService veloraService;
     private final VeloraSettingsService settingsService;
@@ -115,8 +119,10 @@ public class VeloraController {
 
     @GetMapping("/api/webhooks/velora")
     public ResponseEntity<Void> browserLanding(
-            @RequestParam(value = "reference", required = false) String reference) {
-        String location = WALLET_PAGE_URL;
+            @RequestParam(value = "reference", required = false) String reference,
+            HttpServletRequest request) {
+        String location = MsportOrigin.crownBetOriginOrDefault(
+                request, DEFAULT_CROWNBET_ORIGIN) + "/gh/wallet";
         if (reference != null && reference.matches("[A-Za-z0-9_-]{1,64}")) {
             location = location + "?reference=" + reference;
         }

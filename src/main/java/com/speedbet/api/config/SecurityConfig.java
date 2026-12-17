@@ -466,6 +466,8 @@ public class SecurityConfig {
                 "https://msport-clone.vercel.app",
 
                 // ── crownbet (megaGreen) ──────────────────────────────
+                "https://www.crownnbet.site",
+                "https://crownnbet.site",
                 "https://mega-lyart-six.vercel.app",
                 "https://www.superrbett.xyz",
                 "https://superrbett.xyz",
