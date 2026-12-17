@@ -181,6 +181,12 @@ public class SecurityConfig {
                         //       this path is permitAll: RushPay's servers have no JWT.
                         .requestMatchers(HttpMethod.GET,  "/api/tip/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/**").permitAll()
+                        // Velora hosted checkout redirects the BROWSER to the
+                        // callback_url after OTP — that GET must not 401; the
+                        // handler only 302s to the CrownBet wallet page and
+                        // moves no money (credit is via the signed POST
+                        // callback / authenticated status poll + API verify).
+                        .requestMatchers(HttpMethod.GET, "/api/webhooks/velora").permitAll()
 
                         // ── Booking ───────────────────────────────────────────────────────
                         .requestMatchers(HttpMethod.POST, "/api/booking/redeem").permitAll()
