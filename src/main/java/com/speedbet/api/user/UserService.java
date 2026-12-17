@@ -245,36 +245,65 @@ public class UserService implements UserDetailsService {
         return user;
     }
 
+    /**
+     * Admin identity resolution (phone-first, owner order 2026-12-17):
+     * a phone number creates a phone-only admin (email null, verified,
+     * CrownBet-stamped, login by phone); an email keeps the legacy
+     * email-admin flow for other skins. Phone is normalised to
+     * 0XXXXXXXXX and must be unique in every stored form, or phone
+     * login would be ambiguous. Returns {emailOrNull, phoneOrNull}.
+     */
+    private String[] resolveAdminIdentity(String email, String phone) {
+        String cleanEmail = email == null || email.isBlank() ? null : email.toLowerCase().trim();
+        String cleanPhone = phone == null || phone.isBlank() ? null : normalizeGhanaPhone(phone);
+        if (phone != null && !phone.isBlank() && cleanPhone == null) {
+            throw ApiException.badRequest("Enter a valid Ghana phone number (e.g. 0241234567).");
+        }
+        if (cleanEmail == null && cleanPhone == null) {
+            throw ApiException.badRequest("A phone number is required to create an administrator.");
+        }
+        if (cleanPhone != null) {
+            for (String candidate : phoneCandidates(cleanPhone)) {
+                if (!userRepo.findByPhone(candidate).isEmpty()) {
+                    throw ApiException.conflict("This phone number is already registered.");
+                }
+            }
+        }
+        if (cleanEmail != null && userRepo.existsByEmail(cleanEmail)) {
+            throw ApiException.conflict("Email already registered");
+        }
+        return new String[]{cleanEmail, cleanPhone};
+    }
+
     // ─── Admin Creation (internal / super-admin) ──────────────────────────────
 
     @Transactional
-    public User createAdmin(String email, String password, String firstName, String lastName,
+    public User createAdmin(String email, String phone, String password, String firstName, String lastName,
                             UUID createdByAdminId) {
-        log.info("createAdmin: attempt for email='{}'", email);
-
-        if (userRepo.existsByEmail(email)) {
-            log.warn("createAdmin: email '{}' already registered", email);
-            throw ApiException.conflict("Email already registered");
-        }
+        log.info("createAdmin: attempt phone='{}' email='{}'", phone, email);
+        String[] identity = resolveAdminIdentity(email, phone);
+        String adminEmail = identity[0];
+        String adminPhone = identity[1];
 
         var now = LocalDateTime.now();
 
         var user = User.builder()
-                .email(email.toLowerCase().trim())
+                .email(adminEmail)
+                .phone(adminPhone)
                 .passwordHash(passwordEncoder.encode(password))
                 .firstName(firstName)
                 .lastName(lastName)
                 .role(UserRole.ADMIN)
                 .status(UserStatus.ACTIVE)
+                .emailVerified(adminEmail == null)
+                .crownBet(adminEmail == null)
                 .createdByAdminId(createdByAdminId)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
 
-        log.debug("createAdmin: createdAt={} updatedAt={}", user.getCreatedAt(), user.getUpdatedAt());
-        log.debug("createAdmin: saving admin entity for '{}'", email);
         user = userRepo.save(user);
-        log.info("createAdmin: admin saved id='{}' email='{}'", user.getId(), email);
+        log.info("createAdmin: admin saved id='{}' phone='{}'", user.getId(), adminPhone);
 
         walletRepo.save(Wallet.builder()
                 .userId(user.getId())
@@ -315,7 +344,8 @@ public class UserService implements UserDetailsService {
      *     internally, just with a caller-supplied rate instead of the
      *     hardcoded 70% default.
      *
-     * @param email             new admin's email
+     * @param email             legacy email (optional when phone is given)
+     * @param phone             new admin's Ghana phone — the login identity
      * @param password          raw password (will be hashed)
      * @param firstName         new admin's first name
      * @param lastName          new admin's last name
@@ -323,9 +353,9 @@ public class UserService implements UserDetailsService {
      * @param commissionRate    commission percentage for this admin's referral link, e.g. 60 means 60%
      */
     @Transactional
-    public User createAdminWithCommissionRate(String email, String password, String firstName, String lastName,
+    public User createAdminWithCommissionRate(String email, String phone, String password, String firstName, String lastName,
                                               UUID createdByAdminId, BigDecimal commissionRate) {
-        log.info("createAdminWithCommissionRate: attempt for email='{}' rate={}%", email, commissionRate);
+        log.info("createAdminWithCommissionRate: attempt phone='{}' email='{}' rate={}%", phone, email, commissionRate);
 
         if (commissionRate == null
                 || commissionRate.compareTo(BigDecimal.ZERO) < 0
@@ -333,27 +363,29 @@ public class UserService implements UserDetailsService {
             throw ApiException.badRequest("Commission rate must be between 0 and 100.");
         }
 
-        if (userRepo.existsByEmail(email)) {
-            log.warn("createAdminWithCommissionRate: email '{}' already registered", email);
-            throw ApiException.conflict("Email already registered");
-        }
+        String[] identity = resolveAdminIdentity(email, phone);
+        String adminEmail = identity[0];
+        String adminPhone = identity[1];
 
         var now = LocalDateTime.now();
 
         var user = User.builder()
-                .email(email.toLowerCase().trim())
+                .email(adminEmail)
+                .phone(adminPhone)
                 .passwordHash(passwordEncoder.encode(password))
                 .firstName(firstName)
                 .lastName(lastName)
                 .role(UserRole.ADMIN)
                 .status(UserStatus.ACTIVE)
+                .emailVerified(adminEmail == null)
+                .crownBet(adminEmail == null)
                 .createdByAdminId(createdByAdminId)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
 
         user = userRepo.save(user);
-        log.info("createAdminWithCommissionRate: admin saved id='{}' email='{}'", user.getId(), email);
+        log.info("createAdminWithCommissionRate: admin saved id='{}' phone='{}'", user.getId(), adminPhone);
 
         walletRepo.save(Wallet.builder()
                 .userId(user.getId())

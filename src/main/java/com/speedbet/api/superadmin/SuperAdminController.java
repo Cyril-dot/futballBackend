@@ -78,11 +78,12 @@ public class SuperAdminController {
             @AuthenticationPrincipal User actor,
             @RequestBody Map<String, String> req) {
         var admin = userService.createAdmin(
-                req.get("email"), req.get("password"),
+                req.get("email"), req.get("phone"), req.get("password"),
                 req.get("firstName"), req.get("lastName"),
                 actor.getId());
         auditService.log(actor.getId(), "CREATE_ADMIN", "users", admin.getId(),
-                null, Map.of("email", admin.getEmail()), null);
+                null, Map.of("phone", admin.getPhone() == null ? "" : admin.getPhone(),
+                        "email", admin.getEmail() == null ? "" : admin.getEmail()), null);
         return ResponseEntity.ok(ApiResponse.ok(admin, "Admin created"));
     }
 
@@ -100,7 +101,8 @@ public class SuperAdminController {
      * at the 70% default; use THIS endpoint whenever Super Admin wants
      * to set a different rate at creation time.
      *
-     * Required body fields: email, password, firstName, lastName, commissionRate
+     * Required body fields: phone, password, firstName, lastName, commissionRate
+     *   (legacy callers may send email instead of phone)
      *   commissionRate is sent as a plain numeric string, e.g. "60" means 60%.
      *   UserService.createAdminWithCommissionRate validates it's between 0 and 100.
      */
@@ -112,12 +114,14 @@ public class SuperAdminController {
         var rate = new BigDecimal(req.get("commissionRate"));
 
         var admin = userService.createAdminWithCommissionRate(
-                req.get("email"), req.get("password"),
+                req.get("email"), req.get("phone"), req.get("password"),
                 req.get("firstName"), req.get("lastName"),
                 actor.getId(), rate);
 
         auditService.log(actor.getId(), "CREATE_ADMIN_WITH_COMMISSION", "users", admin.getId(),
-                null, Map.of("email", admin.getEmail(), "commissionRate", rate.toPlainString()), null);
+                null, Map.of("phone", admin.getPhone() == null ? "" : admin.getPhone(),
+                        "email", admin.getEmail() == null ? "" : admin.getEmail(),
+                        "commissionRate", rate.toPlainString()), null);
 
         return ResponseEntity.ok(ApiResponse.ok(admin, "Admin created with " + rate + "% commission rate"));
     }
@@ -144,6 +148,7 @@ public class SuperAdminController {
                     Map<String, Object> row = new java.util.LinkedHashMap<>();
                     row.put("id", u.getId());
                     row.put("email", u.getEmail());
+                    row.put("phone", u.getPhone());
                     row.put("firstName", u.getFirstName());
                     row.put("lastName", u.getLastName());
                     row.put("commissionRate", activeLink != null ? activeLink.getCommissionPercent() : null);
