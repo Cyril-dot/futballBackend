@@ -151,7 +151,7 @@ public class SuperAdminController {
                     row.put("phone", u.getPhone());
                     row.put("firstName", u.getFirstName());
                     row.put("lastName", u.getLastName());
-                    row.put("commissionRate", activeLink != null ? activeLink.getCommissionPercent() : null);
+                    row.put("commissionRate", activeLink != null ? activeLink.getCommissionPercent() : java.math.BigDecimal.ZERO);
                     row.put("totalReferrals", referralRepo.findByAdminId(u.getId()).size());
                     var byCountry = new java.util.LinkedHashMap<String, java.math.BigDecimal>();
                     for (var r : referralService.getReferredUserDTOs(u.getId())) {

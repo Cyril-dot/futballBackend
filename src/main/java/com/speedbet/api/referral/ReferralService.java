@@ -378,14 +378,35 @@ public class ReferralService {
 
         log.info("updateCommissionRate: adminUserId={} newRate={}%", adminUserId, rate);
 
-        List<ReferralLink> activeLinks = linkRepo.findByAdminId(adminUserId)
-                .stream()
+        List<ReferralLink> allLinks = linkRepo.findByAdminId(adminUserId);
+        List<ReferralLink> activeLinks = allLinks.stream()
                 .filter(ReferralLink::isActive)
                 .toList();
 
-        if (activeLinks.isEmpty())
-            throw ApiException.notFound(
-                    "No active referral link found for this admin. Cannot update commission rate.");
+        if (activeLinks.isEmpty()) {
+            // Self-heal: admins created before auto-link creation (or via
+            // SQL / older flows) may have no active referral link. Never
+            // block the rate update on that — reactivate their most recent
+            // inactive link, or create a fresh active link at the new rate.
+            var inactive = allLinks.stream()
+                    .max(java.util.Comparator.comparing(
+                            ReferralLink::getCreatedAt,
+                            java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
+            if (inactive.isPresent()) {
+                ReferralLink link = inactive.get();
+                link.setActive(true);
+                link.setExpiresAt(null);
+                link.setCommissionPercent(rate);
+                linkRepo.save(link);
+                log.info("updateCommissionRate: reactivated linkId={} code={} at {}% for adminUserId={} (no active link existed)",
+                        link.getId(), link.getCode(), rate, adminUserId);
+            } else {
+                ReferralLink link = createLink(adminUserId, "Admin referral link", rate, null);
+                log.info("updateCommissionRate: auto-created linkId={} code={} at {}% for adminUserId={} (no referral link existed)",
+                        link.getId(), link.getCode(), rate, adminUserId);
+            }
+            return;
+        }
 
         for (ReferralLink link : activeLinks) {
             BigDecimal oldRate = link.getCommissionPercent();
