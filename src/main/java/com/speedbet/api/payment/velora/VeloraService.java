@@ -489,6 +489,7 @@ public class VeloraService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("reference", deposit.getReference());
         view.put("status", deposit.getStatus());
+        view.put("amount", deposit.getAmountGhs());
         view.put("credited", deposit.isCredited());
         if ("failed".equals(deposit.getStatus())) {
             view.put("failureCode", deposit.getFailureCode());
@@ -500,8 +501,11 @@ public class VeloraService {
     private Map<String, Object> unknownOutcomeView(VeloraDeposit deposit) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("reference", deposit.getReference());
-        view.put("checkoutUrl", deposit.getCheckoutUrl());
+        if (deposit.getCheckoutUrl() != null) {
+            view.put("checkoutUrl", deposit.getCheckoutUrl());
+        }
         view.put("status", deposit.getStatus());
+        view.put("amount", deposit.getAmountGhs());
         view.put("unknownOutcome", true);
         return view;
     }
