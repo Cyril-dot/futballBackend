@@ -13,7 +13,9 @@ import com.speedbet.api.wallet.WalletService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -27,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -226,6 +229,43 @@ public class VeloraService {
         return statusView(deposit);
     }
 
+    // ─── Background reconcile (stuck-pending safety net) ──────────────────
+
+    /**
+     * Owner order 2026-12-18: a pending deposit must never strand the
+     * customer. The UI may be dismissed and a new deposit started while
+     * this row is still pending, so the server keeps verifying recent
+     * uncredited rows on its own — provider success credits exactly
+     * once (WalletService dedupe), terminal failure is recorded, and
+     * rows older than 24h stop being polled. Bounded per run.
+     */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 45_000)
+    public void reconcilePendingDeposits() {
+        VeloraSettingsService.Resolved cfg = settingsService.resolvedOrNull();
+        if (cfg == null || cfg.secretKey() == null || cfg.secretKey().isBlank()) return;
+        List<VeloraDeposit> rows;
+        try {
+            rows = deposits.findByCreditedFalseAndStatusInAndCreatedAtAfterOrderByCreatedAtAsc(
+                    List.of("pending", "failed"),
+                    Instant.now().minus(Duration.ofHours(24)),
+                    PageRequest.of(0, 50));
+        } catch (Exception e) {
+            log.warn("velora reconcile: queue read failed: {}", e.getMessage());
+            return;
+        }
+        for (VeloraDeposit deposit : rows) {
+            try {
+                verifyAndReconcile(cfg, deposit);
+            } catch (Exception e) {
+                log.warn("velora reconcile: ref='{}' verify failed: {}",
+                        deposit.getReference(), e.getMessage());
+            }
+        }
+        if (!rows.isEmpty()) {
+            log.info("velora reconcile: checked {} uncredited deposit(s)", rows.size());
+        }
+    }
+
     // ─── Callback (signature already verified by the controller) ──────────
 
     /**
@@ -299,8 +339,13 @@ public class VeloraService {
                     deposit.getReference());
             return;
         }
+        String previousStatus = deposit.getStatus();
         deposit.setProviderStatus(providerStatus);
         String mapped = VeloraSupport.mapStatus(providerStatus);
+        if (!mapped.equals(previousStatus)) {
+            log.info("velora verify: ref='{}' status {} -> {} (provider='{}')",
+                    deposit.getReference(), previousStatus, mapped, providerStatus);
+        }
 
         switch (mapped) {
             case "success" -> creditIfMatches(deposit, payment);

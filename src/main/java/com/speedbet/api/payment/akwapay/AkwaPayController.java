@@ -16,7 +16,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +44,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -588,6 +591,69 @@ public class AkwaPayController {
         }
 
         return ResponseEntity.ok(ApiResponse.ok(result));
+    }
+
+    // ─── Background reconcile (stuck-pending safety net) ─────────────────────
+
+    /**
+     * Owner order 2026-12-18: a pending deposit must never strand the
+     * customer — the confirming UI can be dismissed and a new deposit
+     * started while an intent is still pending, so the server verifies
+     * recent pending intents on its own. Provider success settles from
+     * the recorded amount exactly as the status-poll reconcile does;
+     * WalletService dedupes on reference (409), so sweep + webhook +
+     * poll racing can never double-credit. Rows older than 24h stop
+     * being polled; terminal-failed rows are kept (a late webhook then
+     * still credits the recorded original amount). Bounded per run.
+     */
+    @Scheduled(fixedDelay = 90_000, initialDelay = 60_000)
+    public void reconcilePendingIntents() {
+        List<AkwaPayPendingIntent> rows;
+        try {
+            rows = pendingIntents.findByCreatedAtAfterOrderByCreatedAtAsc(
+                    Instant.now().minus(Duration.ofHours(24)), PageRequest.of(0, 50));
+        } catch (Exception e) {
+            log.warn("akwapay reconcile: queue read failed: {}", e.getMessage());
+            return;
+        }
+        if (rows.isEmpty()) return;
+        var cfg = akwaPaySettings.resolved();
+        if (cfg == null || cfg.secretKey() == null || cfg.secretKey().isBlank()) return;
+        for (var row : rows) {
+            try {
+                @SuppressWarnings("unchecked")
+                var result = (Map<String, Object>) webClientBuilder.build()
+                        .get().uri(cfg.baseUrl() + "/payment_intents/" + row.getIntentId())
+                        .header("Authorization", "Bearer " + cfg.secretKey())
+                        .retrieve()
+                        .bodyToMono(Map.class)
+                        .timeout(akwapayTimeout)
+                        .block();
+                if (result == null) continue;
+                String providerStatus = String.valueOf(result.get("status")).toLowerCase();
+                if (providerStatus.equals("succeeded") || providerStatus.equals("success")
+                        || providerStatus.equals("completed") || providerStatus.equals("paid")) {
+                    log.info("akwapay reconcile: intent='{}' provider success — settling ref='{}'",
+                            row.getIntentId(), row.getReference());
+                    if (row.isAdminUpgrade()) {
+                        handleAdminUpgrade(row.getUserId(), row.getReference(),
+                                row.getAmountGhs(), row.getIntentId());
+                    } else {
+                        handleDeposit(row.getUserId(), row.getReference(),
+                                row.getAmountGhs(), row.getIntentId());
+                    }
+                    deletePending(row.getReference(), "settled by background reconcile");
+                } else if (providerStatus.equals("failed") || providerStatus.equals("cancelled")
+                        || providerStatus.equals("canceled") || providerStatus.equals("expired")) {
+                    log.info("akwapay reconcile: intent='{}' provider status='{}' — row kept for late webhook",
+                            row.getIntentId(), providerStatus);
+                }
+            } catch (Exception e) {
+                log.warn("akwapay reconcile: intent='{}' verify failed: {}",
+                        row.getIntentId(), e.getMessage());
+            }
+        }
+        log.info("akwapay reconcile: checked {} pending intent(s)", rows.size());
     }
 
     // ─── OTP submission ───────────────────────────────────────────────────────
