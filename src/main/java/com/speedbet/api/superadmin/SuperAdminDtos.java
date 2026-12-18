@@ -156,7 +156,9 @@ public class SuperAdminDtos {
             String role,
             String status,
             boolean emailVerified,
-            Instant createdAt
+            Instant createdAt,
+            String name,
+            BigDecimal balance
     ) {}
 
     // ─── Single User Detail ───────────────────────────────────────────────────

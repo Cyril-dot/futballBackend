@@ -185,7 +185,9 @@ public class SuperAdminQueryService {
             spec = spec.and((root, q, cb) -> cb.or(
                     cb.like(cb.lower(root.get("email")),     pattern),
                     cb.like(cb.lower(root.get("firstName")), pattern),
-                    cb.like(cb.lower(root.get("lastName")),  pattern)
+                    cb.like(cb.lower(root.get("lastName")),  pattern),
+                    cb.like(root.get("phone"), pattern),
+                    cb.like(cb.lower(root.get("id").as(String.class)), pattern)
             ));
         }
 
@@ -368,12 +370,22 @@ public class SuperAdminQueryService {
 
     // ─── Mappers ──────────────────────────────────────────────────────────────
 
+    private static String fullName(User u) {
+        String n = ((u.getFirstName() == null ? "" : u.getFirstName()) + " "
+                + (u.getLastName() == null ? "" : u.getLastName())).trim();
+        if (!n.isBlank()) return n;
+        if (u.getPhone() != null && !u.getPhone().isBlank()) return u.getPhone();
+        return u.getEmail();
+    }
+
     private SuperAdminDtos.UserSummaryDto toUserSummary(User u) {
         return new SuperAdminDtos.UserSummaryDto(
                 u.getId(), u.getEmail(), u.getFirstName(), u.getLastName(),
                 u.getPhone(), u.getCountry(), u.getRole().name(), u.getStatus().name(),
                 u.isEmailVerified(),
-                u.getCreatedAt() != null ? u.getCreatedAt().toInstant(java.time.ZoneOffset.UTC) : null);
+                u.getCreatedAt() != null ? u.getCreatedAt().toInstant(java.time.ZoneOffset.UTC) : null,
+                fullName(u),
+                walletRepo.findByUserId(u.getId()).map(w -> w.getBalance()).orElse(java.math.BigDecimal.ZERO));
     }
 
     private SuperAdminDtos.TransactionDto toTransactionDto(
