@@ -20,6 +20,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class WalletController {
 
+    /** Admin instant-payout cap (owner order 2026-12-18: GH₵20,000 → GH₵75,000). */
+    static final BigDecimal ADMIN_MAX_PAYOUT_GHS = new BigDecimal("75000");
+
     private final WalletService walletService;
     private final KycService kycService;
 
@@ -53,6 +56,11 @@ public class WalletController {
                     "Players withdraw by request from the wallet page. Direct withdrawal is staff only.");
         }
         var amount = new BigDecimal(req.get("amount").toString());
+        if ((user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.SUPER_ADMIN)
+                && amount.compareTo(ADMIN_MAX_PAYOUT_GHS) > 0) {
+            throw ApiException.badRequest(
+                    "A single admin payout is capped at GH\u20B575,000.");
+        }
         var tx = walletService.debit(user.getId(), amount, TxKind.WITHDRAW, null,
             Map.of("type", "withdrawal", "method", req.getOrDefault("method", "mobile_money")));
         return ResponseEntity.ok(ApiResponse.ok(tx, "Withdrawal requested"));
