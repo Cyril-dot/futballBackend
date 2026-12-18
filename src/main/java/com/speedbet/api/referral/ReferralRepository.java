@@ -51,6 +51,7 @@ public interface ReferralRepository extends JpaRepository<Referral, UUID> {
             u.firstName,
             u.lastName,
             u.email,
+            u.phone,
             u.country,
             u.createdAt,
             r.lifetimeStake,

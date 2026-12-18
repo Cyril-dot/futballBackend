@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -21,6 +22,8 @@ import java.util.UUID;
  */
 public interface AkwaPayPendingIntentRepository
         extends JpaRepository<AkwaPayPendingIntent, String> {
+
+    Optional<AkwaPayPendingIntent> findByIntentId(String intentId);
 
     /** MSport expiry job: drop a deleted account's abandoned in-flight intents. */
     @Modifying

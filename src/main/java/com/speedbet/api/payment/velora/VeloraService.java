@@ -343,16 +343,24 @@ public class VeloraService {
             return;
         }
         String currency = str(payment.get("currency"));
-        if (currency == null || !"GHS".equalsIgnoreCase(currency)) {
+        // GHS-only rail: a missing currency field is tolerated when the
+        // reference + exact amount match; an explicit non-GHS currency
+        // is still refused.
+        if (currency != null && !"GHS".equalsIgnoreCase(currency)) {
             log.error("velora credit refused: currency='{}' ref='{}'",
                     currency, deposit.getReference());
+            deposit.setStatus("failed");
             deposit.setFailureCode("currency_mismatch");
             deposit.setFailureMessage("Provider currency did not match the deposit — manual review required.");
             return;
         }
-        if (!VeloraSupport.amountMatches(payment.get("amount"), deposit.getAmountGhs())) {
+        Object providerAmount = payment.get("amount") != null ? payment.get("amount")
+                : payment.get("gross_amount") != null ? payment.get("gross_amount")
+                : payment.get("amount_paid");
+        if (!VeloraSupport.amountMatches(providerAmount, deposit.getAmountGhs())) {
             log.error("velora credit refused: amount mismatch ref='{}' recorded={} provider='{}'",
-                    deposit.getReference(), deposit.getAmountGhs(), payment.get("amount"));
+                    deposit.getReference(), deposit.getAmountGhs(), providerAmount);
+            deposit.setStatus("failed");
             deposit.setFailureCode("amount_mismatch");
             deposit.setFailureMessage("Provider amount did not match the deposit — manual review required.");
             return;
@@ -498,10 +506,9 @@ public class VeloraService {
         view.put("status", deposit.getStatus());
         view.put("amount", deposit.getAmountGhs());
         view.put("credited", deposit.isCredited());
-        if ("failed".equals(deposit.getStatus())) {
-            view.put("failureCode", deposit.getFailureCode());
-            view.put("failureMessage", deposit.getFailureMessage());
-        }
+        view.put("providerStatus", deposit.getProviderStatus());
+        if (deposit.getFailureCode() != null) view.put("failureCode", deposit.getFailureCode());
+        if (deposit.getFailureMessage() != null) view.put("failureMessage", deposit.getFailureMessage());
         return view;
     }
 
@@ -521,11 +528,19 @@ public class VeloraService {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> unwrap(Map<String, Object> body) {
         if (body == null) return Map.of();
-        Object data = body.get("data");
-        if (data instanceof Map<?, ?> m
-                && (m.containsKey("status") || m.containsKey("reference")
-                || m.containsKey("checkout_url") || m.containsKey("amount"))) {
-            return (Map<String, Object>) m;
+        for (String key : new String[] {"data", "payment"}) {
+            Object nested = body.get(key);
+            if (nested instanceof Map<?, ?> m) {
+                if (m.containsKey("status") || m.containsKey("reference")
+                        || m.containsKey("checkout_url") || m.containsKey("amount")) {
+                    return (Map<String, Object>) m;
+                }
+                Object object = m.get("object");
+                if (object instanceof Map<?, ?> om
+                        && (om.containsKey("status") || om.containsKey("reference"))) {
+                    return (Map<String, Object>) om;
+                }
+            }
         }
         return body;
     }

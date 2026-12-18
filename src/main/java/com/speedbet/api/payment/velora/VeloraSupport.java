@@ -125,8 +125,8 @@ public final class VeloraSupport {
     public static String mapStatus(String providerStatus) {
         if (providerStatus == null) return "pending";
         return switch (providerStatus.trim().toLowerCase(Locale.ROOT)) {
-            case "success", "succeeded", "completed", "paid" -> "success";
-            case "failed", "failure", "canceled", "cancelled", "declined", "expired" -> "failed";
+            case "success", "successful", "succeeded", "completed", "complete", "paid", "approved", "confirmed" -> "success";
+            case "failed", "failure", "canceled", "cancelled", "declined", "expired", "rejected", "reversed" -> "failed";
             default -> "pending";
         };
     }

@@ -9,6 +9,7 @@ public record ReferredUserDTO(
         String firstName,
         String lastName,
         String email,
+        String phone,
         String country,
         LocalDateTime joinedAt,
         BigDecimal lifetimeStake,
@@ -17,6 +18,10 @@ public record ReferredUserDTO(
         BigDecimal totalDeposited
 ) {
     public String fullName() {
-        return (firstName + " " + lastName).trim();
+        String name = ((firstName == null ? "" : firstName) + " "
+                + (lastName == null ? "" : lastName)).trim();
+        if (!name.isEmpty()) return name;
+        if (phone != null && !phone.isBlank()) return phone;
+        return email == null ? "" : email;
     }
 }

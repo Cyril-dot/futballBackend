@@ -562,6 +562,31 @@ public class AkwaPayController {
         log.info("status: userId='{}' intent='{}' status='{}'",
                 user.getId(), intentId, result.get("status"));
 
+        // Active reconcile (owner order 2026-12-18): a lost/delayed
+        // webhook must not leave a paid deposit stuck on "confirming".
+        // When the provider itself reports success for an intent we
+        // recorded for THIS user, settle from the recorded amount.
+        // WalletService dedupes on reference (409), so a webhook racing
+        // this poll can never double-credit.
+        String providerStatus = String.valueOf(result.get("status")).toLowerCase();
+        if (providerStatus.equals("succeeded") || providerStatus.equals("success")
+                || providerStatus.equals("completed") || providerStatus.equals("paid")) {
+            var pending = pendingIntents.findByIntentId(intentId);
+            if (pending.isPresent() && pending.get().getUserId().equals(user.getId())) {
+                var row = pending.get();
+                if (row.isAdminUpgrade()) {
+                    handleAdminUpgrade(row.getUserId(), row.getReference(), row.getAmountGhs(), intentId);
+                } else {
+                    handleDeposit(row.getUserId(), row.getReference(), row.getAmountGhs(), intentId);
+                }
+                deletePending(row.getReference(), "settled by status poll reconcile");
+                result.put("credited", true);
+            } else if (pending.isEmpty()) {
+                // Row gone = webhook already settled it.
+                result.put("credited", true);
+            }
+        }
+
         return ResponseEntity.ok(ApiResponse.ok(result));
     }
 
