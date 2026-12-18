@@ -39,6 +39,12 @@ public class OddsPersistenceService {
     private final CorrectScoreOddsService  correctScoreGenerator;
     private final EntityManager            entityManager;
 
+    // Live-odds regeneration throttle (owner order 2026-12-18): at
+    // most one DB rewrite per match per 4 minutes, however often the
+    // refresh scheduler fires.
+    private final java.util.concurrent.ConcurrentHashMap<UUID, Long> liveOddsAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     // ── Pre-match: saves all markets (1X2, HT, handicap, correct score) ──
 
     /**
@@ -143,6 +149,12 @@ public class OddsPersistenceService {
 
     @Transactional
     public void generateAndSaveLiveOdds(Match match) {
+        if (match != null && match.getId() != null) {
+            long now = System.currentTimeMillis();
+            Long last = liveOddsAt.get(match.getId());
+            if (last != null && now - last < 4 * 60_000L) return;
+            liveOddsAt.put(match.getId(), now);
+        }
         String home      = match.getHomeTeam();
         String away      = match.getAwayTeam();
         int    scoreHome = match.getScoreHome() != null ? match.getScoreHome() : 0;

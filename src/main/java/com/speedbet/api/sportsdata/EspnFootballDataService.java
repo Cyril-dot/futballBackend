@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -216,6 +217,12 @@ public class EspnFootballDataService {
             return Arrays.asList(values());
         }
     }
+
+    // Slugs ESPN rejects (400/404, e.g. egy.1/mar.1/eng.fa_cup) are
+    // remembered and skipped for 6 hours instead of being re-fetched
+    // on every all-league scan (owner order 2026-12-18, load cut).
+    private final ConcurrentHashMap<String, Long> failingSlugUntilMs = new ConcurrentHashMap<>();
+    private static final long FAILING_SLUG_BACKOFF_MS = 6L * 60 * 60 * 1000;
 
     private final WebClient    client;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -496,11 +503,42 @@ public class EspnFootballDataService {
     }
 
     public Map<String, List<Map<String, Object>>> getAllMatchesTodayByStatus() {
-        log.info("ESPN getAllMatchesTodayByStatus: assembling live/upcoming/finished buckets");
+        // Single scan (owner order 2026-12-18): fetch each league/cup
+        // ONCE and bucket locally. The old version ran three full
+        // all-league scans (live + upcoming + finished), tripling
+        // ESPN traffic and CPU on every today poll.
+        log.info("ESPN getAllMatchesTodayByStatus: single-scan bucket assembly");
+        List<Map<String, Object>> live = new ArrayList<>();
+        List<Map<String, Object>> upcoming = new ArrayList<>();
+        List<Map<String, Object>> finished = new ArrayList<>();
+        for (EspnLeague league : EspnLeague.values()) {
+            try {
+                for (Map<String, Object> e : extractEvents(
+                        fetch(league.slug() + "/scoreboard"), league.displayName())) {
+                    if (isLive(e)) live.add(e);
+                    else if (isUpcoming(e)) upcoming.add(e);
+                    else if (isFinished(e)) finished.add(e);
+                }
+            } catch (Exception e) {
+                log.warn("ESPN today scan: error fetching {} — {}", league.displayName(), e.getMessage());
+            }
+        }
+        for (EspnCup cup : EspnCup.allCups()) {
+            try {
+                for (Map<String, Object> e : extractEvents(
+                        fetch(cup.slug() + "/scoreboard"), cup.displayName())) {
+                    if (isLive(e)) live.add(e);
+                    else if (isUpcoming(e)) upcoming.add(e);
+                    else if (isFinished(e)) finished.add(e);
+                }
+            } catch (Exception e) {
+                log.warn("ESPN today scan: error fetching cup {} — {}", cup.displayName(), e.getMessage());
+            }
+        }
         Map<String, List<Map<String, Object>>> result = new LinkedHashMap<>();
-        result.put("live",     getAllLiveMatchesToday());
-        result.put("upcoming", getAllUpcomingMatchesToday());
-        result.put("finished", getAllFinishedMatchesToday());
+        result.put("live",     mergeByEventId(live));
+        result.put("upcoming", mergeByEventId(upcoming));
+        result.put("finished", mergeByEventId(finished));
         log.info("ESPN getAllMatchesTodayByStatus: live={}, upcoming={}, finished={}",
                 result.get("live").size(),
                 result.get("upcoming").size(),
@@ -1154,7 +1192,7 @@ public class EspnFootballDataService {
     @SuppressWarnings("unchecked")
     public static String extractKickoffTime(Map<String, Object> event) {
         Object dateObj = event.get("date");
-        log.info("extractKickoffTime: root date={}", dateObj);
+        log.debug("extractKickoffTime: root date={}", dateObj);
 
         if (dateObj == null) {
             try {
@@ -1289,6 +1327,12 @@ public class EspnFootballDataService {
     }
 
     private Map<String, Object> fetch(String path) {
+        String slug = path.contains("/") ? path.substring(0, path.indexOf('/')) : path;
+        Long until = failingSlugUntilMs.get(slug);
+        if (until != null && until > System.currentTimeMillis()) {
+            log.debug("ESPN fetch: slug {} in 400/404 backoff — skipping", slug);
+            return null;
+        }
         log.debug("ESPN fetch: GET /{}", path);
         try {
             String raw = client.get()
@@ -1298,6 +1342,13 @@ public class EspnFootballDataService {
                     .timeout(Duration.ofSeconds(10))
                     .subscribeOn(Schedulers.boundedElastic())
                     .onErrorResume(e -> {
+                        if (e instanceof org.springframework.web.reactive.function.client.WebClientResponseException w
+                                && (w.getStatusCode().value() == 400 || w.getStatusCode().value() == 404)) {
+                            failingSlugUntilMs.put(slug,
+                                    System.currentTimeMillis() + FAILING_SLUG_BACKOFF_MS);
+                            log.warn("ESPN fetch /{}: {} — slug backed off 6h", path, w.getStatusCode());
+                            return reactor.core.publisher.Mono.empty();
+                        }
                         log.warn("ESPN fetch /{}: network error Ã¢ÂÂ {}", path, e.getMessage());
                         return reactor.core.publisher.Mono.empty();
                     })

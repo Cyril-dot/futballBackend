@@ -81,7 +81,7 @@ public class TennisLiveScorePoller {
     // Confirmed-finished IDs are suppressed to avoid WARN spam.
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 5_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 5_000L)
     public void pollLiveScores() {
         log.debug("=== Tennis live score poll starting ===");
         try {
@@ -161,7 +161,7 @@ public class TennisLiveScorePoller {
     // upserts UPCOMING/SCHEDULED rows. Pre-match odds generated and persisted.
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 15 * 60_000L, initialDelay = 10_000L)
+    @Scheduled(fixedDelay = 30 * 60_000L, initialDelay = 10_000L)
     public void pollTodaysFixtures() {
         log.info("=== Tennis today's fixtures poll starting for date={} ===", LocalDate.now());
         try {
@@ -228,7 +228,7 @@ public class TennisLiveScorePoller {
     // UPCOMING/SCHEDULED rows. Skips matches with null or past kickoffs.
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 60 * 60_000L, initialDelay = 30_000L)
+    @Scheduled(fixedDelay = 120 * 60_000L, initialDelay = 30_000L)
     public void pollUpcomingFixtures() {
         log.info("=== Tennis upcoming fixtures poll starting ===");
         try {
@@ -311,7 +311,7 @@ public class TennisLiveScorePoller {
     // matches and persists updated odds rows.
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 15_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 15_000L)
     public void refreshLiveOdds() {
         log.debug("=== Tennis live odds refresh starting ===");
         try {

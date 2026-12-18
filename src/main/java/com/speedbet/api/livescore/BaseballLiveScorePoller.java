@@ -113,7 +113,7 @@ public class BaseballLiveScorePoller {
     //  1. LIVE SCORES — every 30 seconds
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 5_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 5_000L)
     public void pollLiveScores() {
         if (activePollCount.get() > 0) {
             log.warn("MLB live poll: previous poll still running — skipping this tick");
@@ -206,7 +206,7 @@ public class BaseballLiveScorePoller {
     //     FIX: guarded by activePollCount to prevent overlap with live poll
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 15 * 60_000L, initialDelay = 10_000L)
+    @Scheduled(fixedDelay = 30 * 60_000L, initialDelay = 10_000L)
     public void pollTodaysGames() {
         // FIX: skip if live poll is still running to prevent memory overlap
         if (activePollCount.get() > 0) {
@@ -277,7 +277,7 @@ public class BaseballLiveScorePoller {
     //     null each day's list before fetching the next to cap peak memory.
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 60 * 60_000L, initialDelay = 30_000L)
+    @Scheduled(fixedDelay = 120 * 60_000L, initialDelay = 30_000L)
     public void pollUpcomingGames() {
         log.info("=== MLB upcoming games poll starting ({}d window) ===", UPCOMING_DAYS_WINDOW);
         try {
@@ -371,7 +371,7 @@ public class BaseballLiveScorePoller {
     //  5. LIVE ODDS REFRESH — every 2 minutes
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 2 * 60_000L, initialDelay = 15_000L)
+    @Scheduled(fixedDelay = 5 * 60_000L, initialDelay = 15_000L)
     public void refreshLiveOdds() {
         log.debug("=== MLB live odds refresh starting ===");
         try {

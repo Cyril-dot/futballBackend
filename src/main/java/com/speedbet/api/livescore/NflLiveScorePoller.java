@@ -94,7 +94,7 @@ public class NflLiveScorePoller {
     //   Tracks confirmed-finished IDs to suppress stale ESPN feed noise.
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 5_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 5_000L)
     public void pollLiveScores() {
         log.debug("=== NFL live score poll starting ===");
         try {
@@ -181,7 +181,7 @@ public class NflLiveScorePoller {
     //   any UPCOMING games, and generates pre-match odds for each.
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 15 * 60_000L, initialDelay = 10_000L)
+    @Scheduled(fixedDelay = 30 * 60_000L, initialDelay = 10_000L)
     public void pollTodaysFixtures() {
         log.info("=== NFL today's fixtures poll starting for date={} ===", LocalDate.now());
         try {
@@ -244,7 +244,7 @@ public class NflLiveScorePoller {
     //   Only future kickoffs are persisted; pre-match odds generated immediately.
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 60 * 60_000L, initialDelay = 30_000L)
+    @Scheduled(fixedDelay = 120 * 60_000L, initialDelay = 30_000L)
     public void pollUpcomingFixtures() {
         log.info("=== NFL upcoming fixtures poll starting ===");
         try {
@@ -337,7 +337,7 @@ public class NflLiveScorePoller {
     //   matches, then persists the fresh "nfl_live_moneyline" rows to the DB.
     // ═════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 2 * 60_000L, initialDelay = 15_000L)
+    @Scheduled(fixedDelay = 5 * 60_000L, initialDelay = 15_000L)
     public void refreshLiveOdds() {
         log.debug("=== NFL live odds refresh starting ===");
         try {

@@ -61,9 +61,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class VeloraService {
 
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration INITIALIZE_TIMEOUT = Duration.ofSeconds(60);
-    private static final Duration VERIFY_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration VERIFY_TIMEOUT = Duration.ofSeconds(8);
     private static final String REF_PREFIX = "cbvl-";
 
     private final VeloraSettingsService settingsService;

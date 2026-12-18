@@ -169,7 +169,7 @@ public class AkwaPayController {
     private static final String REF_PREFIX_DEPOSIT = "sbdep-";
     private static final String REF_PREFIX_ADMIN   = "sbadm-";
 
-    private final Duration akwapayTimeout      = Duration.ofSeconds(15);
+    private final Duration akwapayTimeout      = Duration.ofSeconds(8);
     // Intent creation gets a much longer leash: the ShinobiPay API runs on a
     // free-tier host that can cold-start for ~60s, and a 15s timeout turned
     // every cold start into a failed deposit. Retrying a create is safe —

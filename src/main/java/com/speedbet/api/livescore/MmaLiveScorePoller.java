@@ -121,7 +121,7 @@ public class MmaLiveScorePoller {
     // are stored in Match.metadata for use by the odds engine.
     // ══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 8_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 8_000L)
     public void pollLiveEvents() {
         log.debug("=== MMA live event poll starting ===");
         try {
@@ -230,7 +230,7 @@ public class MmaLiveScorePoller {
     // and generates pre-match moneyline odds.
     // ══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 60 * 60_000L, initialDelay = 20_000L)
+    @Scheduled(fixedDelay = 120 * 60_000L, initialDelay = 20_000L)
     public void pollUpcomingEvents() {
         log.info("=== MMA upcoming events poll starting ===");
         try {
@@ -343,7 +343,7 @@ public class MmaLiveScorePoller {
     // to read compuStrike dominance stats.
     // ══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 2 * 60_000L, initialDelay = 18_000L)
+    @Scheduled(fixedDelay = 5 * 60_000L, initialDelay = 18_000L)
     public void refreshLiveOdds() {
         log.debug("=== MMA live odds refresh starting ===");
         try {

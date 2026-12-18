@@ -61,7 +61,7 @@ public class LiveScorePoller {
     private final Cache<String, Boolean> oddsPersistedIds =
             Caffeine.newBuilder()
                     .maximumSize(1000)
-                    .expireAfterWrite(5, TimeUnit.MINUTES)
+                    .expireAfterWrite(60, TimeUnit.MINUTES)
                     .build();
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -122,7 +122,7 @@ public class LiveScorePoller {
     // 1. LIVE SCORES — every 30 seconds
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 5_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 5_000L)
     public void pollLiveScores() {
         if (activePollCount.get() > 0) {
             log.warn("Live poll: previous poll still running — skipping this tick");
@@ -217,7 +217,7 @@ public class LiveScorePoller {
     // 2. TODAY'S FIXTURES — every 15 minutes
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 15 * 60_000L, initialDelay = 10_000L)
+    @Scheduled(fixedDelay = 30 * 60_000L, initialDelay = 10_000L)
     public void pollTodaysFixtures() {
         if (activePollCount.get() > 0) {
             log.warn("Today poll: live poll still running — skipping this tick");
@@ -285,7 +285,7 @@ public class LiveScorePoller {
     // 3. UPCOMING FIXTURES (next 3 days) — every hour
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 60 * 60_000L, initialDelay = 5 * 60_000L)
+    @Scheduled(fixedDelay = 120 * 60_000L, initialDelay = 5 * 60_000L)
     public void pollUpcomingFixtures() {
         // FIX: upstream polls (live + today) increment activePollCount.
         // The upcoming poll must also participate in the same guard so it
@@ -387,13 +387,9 @@ public class LiveScorePoller {
                 log.debug("Stale sweep: no stale LIVE matches found.");
             }
 
-            if (activePollCount.get() == 0) {
-                clearEspnCache();
-                invalidateHighChurnKeys();
-                log.info("Stale sweep: ESPN cache cleared (no active poll).");
-            } else {
-                log.info("Stale sweep: skipping ESPN cache clear — poll is active.");
-            }
+            // ESPN caches expire on their own TTLs; clearing them here
+            // every 10 minutes forced full all-league rescans and
+            // competed with deposit traffic. Leave them alone.
 
             // Only clear confirmedFinishedIds here.
             // oddsPersistedIds is intentionally NOT cleared — its 5-min Caffeine
@@ -415,7 +411,7 @@ public class LiveScorePoller {
     // 5. LIVE ODDS REFRESH — every 2 minutes
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 2 * 60_000L, initialDelay = 15_000L)
+    @Scheduled(fixedDelay = 5 * 60_000L, initialDelay = 15_000L)
     public void refreshLiveOdds() {
         log.debug("=== Live odds refresh starting ===");
         try {

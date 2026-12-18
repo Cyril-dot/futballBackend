@@ -95,7 +95,7 @@ public class BasketballLiveScorePoller {
     // game as LIVE.
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 30_000L, initialDelay = 8_000L)
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 8_000L)
     public void pollLiveScores() {
         log.debug("=== Basketball live score poll starting ===");
         try {
@@ -178,7 +178,7 @@ public class BasketballLiveScorePoller {
     // Odds are generated and persisted for any UPCOMING / SCHEDULED games.
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 15 * 60_000L, initialDelay = 12_000L)
+    @Scheduled(fixedDelay = 30 * 60_000L, initialDelay = 12_000L)
     public void pollTodaysGames() {
         log.info("=== Basketball today's games poll starting for date={} ===", LocalDate.now());
         try {
@@ -238,7 +238,7 @@ public class BasketballLiveScorePoller {
     //     cache was built).
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 60 * 60_000L, initialDelay = 35_000L)
+    @Scheduled(fixedDelay = 120 * 60_000L, initialDelay = 35_000L)
     public void pollUpcomingFixtures() {
         log.info("=== Basketball upcoming fixtures poll starting ===");
         try {
@@ -366,7 +366,7 @@ public class BasketballLiveScorePoller {
     // 5. LIVE ODDS REFRESH — every 2 minutes
     // ═══════════════════════════════════════════════════════════════════════
 
-    @Scheduled(fixedRate = 2 * 60_000L, initialDelay = 20_000L)
+    @Scheduled(fixedDelay = 5 * 60_000L, initialDelay = 20_000L)
     public void refreshLiveOdds() {
         log.debug("=== Basketball live odds refresh starting ===");
         try {

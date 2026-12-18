@@ -298,8 +298,18 @@ public class MatchService {
     // BASIC QUERIES
     // ══════════════════════════════════════════════════════════════════════
 
+    // Short in-memory TTL caches (owner order 2026-12-18): public
+    // matches endpoints are hit many times/sec; repeated hits must
+    // not recompute 100+-match DB lists and compete with deposits.
+    private volatile List<Match> liveCache;    private volatile long liveCacheAt;
+    private volatile List<Match> upcomingCache; private volatile long upcomingCacheAt;
+    private volatile List<Match> futureCache;  private volatile long futureCacheAt;
+    private volatile List<Match> resultsCache; private volatile long resultsCacheAt;
+
     public List<Match> getLiveMatches() {
-        return getAllLeaguesLiveMatches();
+        if (liveCache != null && System.currentTimeMillis() - liveCacheAt < 15_000) return liveCache;
+        liveCache = getAllLeaguesLiveMatches(); liveCacheAt = System.currentTimeMillis();
+        return liveCache;
     }
 
     public List<Match> getLiveMatches(String sport) {
@@ -307,7 +317,9 @@ public class MatchService {
     }
 
     public List<Match> getUpcomingMatches() {
-        return getAllLeaguesUpcomingMatches();
+        if (upcomingCache != null && System.currentTimeMillis() - upcomingCacheAt < 60_000) return upcomingCache;
+        upcomingCache = getAllLeaguesUpcomingMatches(); upcomingCacheAt = System.currentTimeMillis();
+        return upcomingCache;
     }
 
     @Cacheable("todayMatches")
@@ -316,11 +328,15 @@ public class MatchService {
     }
 
     public List<Match> getFutureMatches() {
-        return getAllLeaguesFutureMatches();
+        if (futureCache != null && System.currentTimeMillis() - futureCacheAt < 60_000) return futureCache;
+        futureCache = getAllLeaguesFutureMatches(); futureCacheAt = System.currentTimeMillis();
+        return futureCache;
     }
 
     public List<Match> getRecentResults() {
-        return getRecentResultsLimited(20);
+        if (resultsCache != null && System.currentTimeMillis() - resultsCacheAt < 60_000) return resultsCache;
+        resultsCache = getRecentResultsLimited(20); resultsCacheAt = System.currentTimeMillis();
+        return resultsCache;
     }
 
     // FIX: uses DB-level Pageable limit instead of loading all then stream-limiting.
