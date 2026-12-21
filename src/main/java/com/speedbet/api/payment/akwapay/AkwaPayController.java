@@ -4,6 +4,7 @@ import com.speedbet.api.chat.AdminUpgradeChatService;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.superadmin.AkwaPaySettingsService;
 import com.speedbet.api.superadmin.GhanaGatewayService;
+import com.speedbet.api.superadmin.MsportGatewayService;
 import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.common.ApiResponse;
 import com.speedbet.api.referral.ReferralService;
@@ -199,6 +200,7 @@ public class AkwaPayController {
     private final PlatformSettingsService platformSettings;
     private final AkwaPaySettingsService  akwaPaySettings;
     private final GhanaGatewayService     ghanaGateway;
+    private final MsportGatewayService    msportGateway;
 
     @Value("${app.platform.frontend-url}")           private String     frontendUrl;
 
@@ -214,8 +216,10 @@ public class AkwaPayController {
             @RequestBody Map<String, Object> req) {
 
         // Single-active Ghana gateway: CrownBet AkwaPay deposits are
-        // refused (409 GATEWAY_INACTIVE) while Velora is active.
+        // refused (409 GATEWAY_INACTIVE) while Velora is active, and
+        // MSport AkwaPay deposits while PayGate is MSport's active rail.
         ghanaGateway.requireAkwaPayActive(user, request);
+        msportGateway.requireAkwaPayActive(request);
 
         var amount = new BigDecimal(req.get("amount").toString());
         if (amount.compareTo(minDeposit()) < 0)
@@ -272,6 +276,7 @@ public class AkwaPayController {
             @RequestBody Map<String, Object> req) {
 
         ghanaGateway.requireAkwaPayActive(user, request);
+        msportGateway.requireAkwaPayActive(request);
 
         var amount = new BigDecimal(req.get("amount").toString());
         if (amount.compareTo(minDeposit()) < 0)
@@ -355,6 +360,7 @@ public class AkwaPayController {
         // deposit, so it follows the single-active gateway rule.
         // (Status/OTP/webhook completion below is never blocked.)
         ghanaGateway.requireAkwaPayActive(user, request);
+        msportGateway.requireAkwaPayActive(request);
 
         Object rawAmount = req.get("amount");
         if (rawAmount == null || rawAmount.toString().isBlank())

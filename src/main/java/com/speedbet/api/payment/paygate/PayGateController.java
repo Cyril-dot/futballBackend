@@ -3,6 +3,7 @@ package com.speedbet.api.payment.paygate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.ApiResponse;
+import com.speedbet.api.superadmin.MsportGatewayService;
 import com.speedbet.api.superadmin.PayGateSettingsService;
 import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.user.User;
@@ -95,6 +96,7 @@ public class PayGateController {
     private static final Duration CREATE_TIMEOUT = Duration.ofSeconds(60);
 
     private final PayGateSettingsService payGateSettings;
+    private final MsportGatewayService msportGateway;
     private final PlatformSettingsService platformSettings;
     private final PayGatePendingIntentRepository intents;
     private final PayGateSettlementService settlement;
@@ -112,13 +114,20 @@ public class PayGateController {
     // ─── Availability ─────────────────────────────────────────────────────────
 
     /**
-     * Public read of whether PayGate is configured (covered by the
-     * /api/public/** permitAll rule). The deposit wizard shows the
-     * method only when this is true — one boolean, nothing sensitive.
+     * Public read for the deposit wizard (covered by the
+     * /api/public/** permitAll rule): whether PayGate is configured,
+     * plus MSport's single active Ghana gateway. The wizard shows
+     * the online-checkout method only when available is true AND
+     * activeGateway is PAYGATE, and the direct-push method only when
+     * activeGateway is AKWAPAY — one gateway in use at a time.
+     * Nothing sensitive.
      */
     @GetMapping("/api/public/paygate/available")
-    public ResponseEntity<ApiResponse<Map<String, Boolean>>> available() {
-        return ResponseEntity.ok(ApiResponse.ok(Map.of("available", payGateSettings.configured())));
+    public ResponseEntity<ApiResponse<Map<String, Object>>> available() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("available", payGateSettings.configured());
+        body.put("activeGateway", msportGateway.activeGateway());
+        return ResponseEntity.ok(ApiResponse.ok(body));
     }
 
     // ─── Deposit init ─────────────────────────────────────────────────────────
@@ -127,6 +136,11 @@ public class PayGateController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> initDeposit(
             @AuthenticationPrincipal User user,
             @RequestBody Map<String, Object> req) {
+
+        // Single-active Ghana gateway: PayGate deposits are refused
+        // (409 GATEWAY_INACTIVE) while AkwaPay is MSport's active rail.
+        // Status/webhook/admin-confirm completion is never blocked.
+        msportGateway.requirePayGateActive();
 
         BigDecimal requested = parseAmount(req);
         if (requested.compareTo(minDeposit()) < 0) {
