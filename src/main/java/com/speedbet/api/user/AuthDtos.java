@@ -53,20 +53,35 @@ public class AuthDtos {
             // means the code was unrecognised, expired, deactivated, or the
             // user's own (self-referral) — registration still succeeded, just
             // without attribution. Omitted from JSON when null (NON_NULL).
-            Boolean refValid
+            Boolean refValid,
+            // Long-lived (30-day) refresh token, also set as an httpOnly
+            // cookie. Returned in the body too because the frontend is
+            // cross-site (crownnbet.site -> onrender.com) and browsers
+            // that block third-party cookies never send the cookie back,
+            // which logged users out every time the 30-minute access
+            // token expired. The client stores it in localStorage and
+            // presents it to POST /api/auth/refresh; each refresh rotates it.
+            String refreshToken
     ) {
         public AuthResponse(String accessToken, UserDto user) {
-            this(accessToken, "Bearer", user, false, null);
+            this(accessToken, "Bearer", user, false, null, null);
         }
 
         public AuthResponse(String accessToken, UserDto user, Boolean refValid) {
-            this(accessToken, "Bearer", user, false, refValid);
+            this(accessToken, "Bearer", user, false, refValid, null);
+        }
+
+        public AuthResponse(String accessToken, UserDto user, Boolean refValid, String refreshToken) {
+            this(accessToken, "Bearer", user, false, refValid, refreshToken);
         }
 
         public AuthResponse withMustSetup2fa(boolean value) {
-            return new AuthResponse(accessToken, tokenType, user, value, refValid);
+            return new AuthResponse(accessToken, tokenType, user, value, refValid, refreshToken);
         }
     }
+
+    /** Refresh presented in the body when the cross-site cookie is blocked. */
+    public record RefreshRequest(String refreshToken) {}
 
     public record UserDto(
             String id,

@@ -25,7 +25,7 @@ public class JwtService {
     @Value("${app.jwt.access-token-expiry-minutes:30}")
     private long accessExpiryMinutes;
 
-    @Value("${app.jwt.refresh-token-expiry-days:14}")
+    @Value("${app.jwt.refresh-token-expiry-days:30}")
     private long refreshExpiryDays;
 
     public String generateAccessToken(UserDetails user, Map<String, Object> extraClaims) {
@@ -57,7 +57,24 @@ public class JwtService {
     }
 
     public String generateRefreshToken(UserDetails user) {
-        return buildToken(user, Map.of(), refreshExpiryDays * 24 * 60 * 60 * 1000);
+        return buildToken(user, Map.of("type", "refresh"), refreshExpiryDays * 24 * 60 * 60 * 1000);
+    }
+
+    /**
+     * True when the token may be used to refresh a session. Tokens minted
+     * before the type claim existed carry no type and are accepted (they
+     * expire within their original window); an access token (type=access
+     * or carrying a role claim) is never accepted as a refresh token.
+     */
+    public boolean isRefreshToken(String token) {
+        try {
+            String type = extractClaim(token, claims -> claims.get("type", String.class));
+            if ("refresh".equals(type)) return true;
+            if (type != null) return false;
+            return extractClaim(token, claims -> claims.get("role", String.class)) == null;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private String buildToken(UserDetails user, Map<String, Object> claims, long expiryMs) {

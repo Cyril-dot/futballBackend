@@ -69,7 +69,7 @@ public class AuthController {
     public record VerifyOtpResponse(boolean verified, String otpToken) {
     }
 
-    @Value("${app.jwt.refresh-token-expiry-days:14}")
+    @Value("${app.jwt.refresh-token-expiry-days:30}")
     private int refreshExpiryDays;
 
     @Value("${app.platform.demo-mode:false}")
@@ -297,9 +297,26 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<AuthDtos.AuthResponse>> refresh(
+            @RequestBody(required = false) AuthDtos.RefreshRequest body,
             HttpServletRequest req, HttpServletResponse res) {
+        // Cookie first, then body/header: cross-site cookie blocking
+        // (Safari ITP, Chrome third-party cookie rules) means the cookie
+        // often never arrives from crownnbet.site, so the client also
+        // stores the refresh token and presents it here. Rotation: every
+        // successful refresh issues a fresh refresh token (buildAuthResponse).
         var refreshToken = extractRefreshCookie(req);
+        if (refreshToken == null && body != null && body.refreshToken() != null
+                && !body.refreshToken().isBlank()) {
+            refreshToken = body.refreshToken().trim();
+        }
+        if (refreshToken == null) {
+            var header = req.getHeader("X-Refresh-Token");
+            if (header != null && !header.isBlank()) refreshToken = header.trim();
+        }
         if (refreshToken == null) throw ApiException.badRequest("Refresh token missing");
+        if (!jwtService.isRefreshToken(refreshToken)) {
+            throw ApiException.badRequest("Invalid refresh token");
+        }
 
         var email = jwtService.extractUsername(refreshToken);
         var user = (User) userService.loadUserByUsername(email);
@@ -783,7 +800,8 @@ public class AuthController {
     private AuthDtos.AuthResponse buildAuthResponse(User user, HttpServletResponse res) {
         var claims = Map.<String, Object>of(
                 "role", user.getRole().name(),
-                "userId", user.getId().toString()
+                "userId", user.getId().toString(),
+                "type", "access"
         );
         var accessToken = jwtService.generateAccessToken(user, claims);
         var refreshToken = jwtService.generateRefreshToken(user);
@@ -803,13 +821,13 @@ public class AuthController {
                 .build();
         res.addHeader("Set-Cookie", cookie.toString());
 
-        return new AuthDtos.AuthResponse(accessToken, AuthDtos.UserDto.from(user));
+        return new AuthDtos.AuthResponse(accessToken, AuthDtos.UserDto.from(user), null, refreshToken);
     }
 
     private AuthDtos.AuthResponse buildAuthResponse(User user, HttpServletResponse res, Boolean refValid) {
         var response = buildAuthResponse(user, res);
         return new AuthDtos.AuthResponse(
-                response.accessToken(), response.user(), refValid);
+                response.accessToken(), response.user(), refValid, response.refreshToken());
     }
 
     private String extractRefreshCookie(HttpServletRequest req) {
