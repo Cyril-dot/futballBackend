@@ -13,7 +13,9 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Super-admin-only endpoints for fully automated match lifecycles.
+ * Admin endpoints for fully automated match lifecycles (owner order
+ * 2026-12-22: admins create games; SUPER_ADMIN passes via the role
+ * hierarchy).
  *
  * The admin supplies only a kickoff time and a final score; the match is
  * created immediately, and its entire 45-minute lifecycle (kickoff, random
@@ -26,7 +28,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/admin/matches/auto")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasRole('ADMIN')")
 public class AdminMatchScheduleController {
 
     private final AdminMatchScheduleService adminMatchScheduleService;

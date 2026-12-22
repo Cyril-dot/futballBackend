@@ -18,7 +18,9 @@ import java.util.UUID;
  * Admin-only REST controller for match lifecycle management.
  *
  * Every endpoint:
- *   1. Requires the SUPER_ADMIN role (game creation/management is super-admin only; ADMIN is rejected) (enforced by @PreAuthorize).
+ *   1. Requires the ADMIN role (owner order 2026-12-22: admins create and
+ *      manage games; SUPER_ADMIN passes via the role hierarchy)
+ *      (enforced by @PreAuthorize).
  *   2. Receives the authenticated admin via @AuthenticationPrincipal — the
  *      identity is never taken from the request body.
  *   3. Delegates to AdminMatchService which enforces per-admin ownership,
@@ -36,7 +38,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/admin/matches")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasRole('ADMIN')")
 public class AdminMatchController {
 
     private final AdminMatchService adminMatchService;
