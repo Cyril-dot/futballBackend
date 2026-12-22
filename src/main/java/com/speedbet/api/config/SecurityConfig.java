@@ -257,7 +257,7 @@ public class SecurityConfig {
                         // ── Admin & super-admin ───────────────────────────────────────────
                         .requestMatchers((superAdminPath + "/**")).hasRole("SUPER_ADMIN")
                         .requestMatchers("/api/super-admin/**").hasRole("SUPER_ADMIN")
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
 
                                 // ── NALOPAY — deposit + admin upgrade init (authenticated) ────────
 // MoMo hits NALOPAY /clientapi/collection/ (approval prompt on handset);
