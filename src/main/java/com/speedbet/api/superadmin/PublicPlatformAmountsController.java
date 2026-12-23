@@ -9,7 +9,9 @@ import org.springframework.web.bind.annotation.*;
  * Public read of the platform amounts (covered by the /api/public/**
  * permitAll rule). The app's deposit page and wallet page read this for
  * the min deposit and the withdrawal unlock threshold; nothing sensitive
- * lives here — amounts are platform policy, not user data.
+ * lives here — amounts are platform policy, not user data. Also carries
+ * depositsPaused so the deposit wizard can show the paused state
+ * before a player starts (additive — older frontends ignore it).
  */
 @RestController
 @RequestMapping("/api/public/platform-amounts")
@@ -17,10 +19,11 @@ import org.springframework.web.bind.annotation.*;
 public class PublicPlatformAmountsController {
 
     private final PlatformSettingsService settingsService;
+    private final DepositPauseService depositPause;
 
     @GetMapping
     public ResponseEntity<ApiResponse<PlatformAmountsDtos.AmountsResponse>> get() {
         return ResponseEntity.ok(ApiResponse.ok(
-                PlatformAmountsDtos.AmountsResponse.from(settingsService.current())));
+                PlatformAmountsDtos.AmountsResponse.from(settingsService.current(), depositPause.isPaused())));
     }
 }

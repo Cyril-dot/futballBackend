@@ -24,11 +24,12 @@ import org.springframework.web.bind.annotation.*;
 public class SuperAdminPlatformAmountsController {
 
     private final PlatformSettingsService settingsService;
+    private final DepositPauseService depositPause;
 
     @GetMapping
     public ResponseEntity<ApiResponse<PlatformAmountsDtos.AmountsResponse>> get() {
         return ResponseEntity.ok(ApiResponse.ok(
-                PlatformAmountsDtos.AmountsResponse.from(settingsService.current())));
+                PlatformAmountsDtos.AmountsResponse.from(settingsService.current(), depositPause.isPaused())));
     }
 
     @PostMapping
@@ -49,6 +50,6 @@ public class SuperAdminPlatformAmountsController {
         }
         PlatformSetting saved = settingsService.save(req, admin != null ? admin.getEmail() : null);
         return ResponseEntity.ok(ApiResponse.ok(
-                PlatformAmountsDtos.AmountsResponse.from(saved), "Platform amounts saved."));
+                PlatformAmountsDtos.AmountsResponse.from(saved, depositPause.isPaused()), "Platform amounts saved."));
     }
 }

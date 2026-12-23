@@ -14,8 +14,9 @@ public final class PlatformAmountsDtos {
             BigDecimal maxWinGhs,
             BigDecimal maxWinNgn,
             BigDecimal withdrawalUnlockGhs,
-            BigDecimal minDepositNgn) {
-        public static AmountsResponse from(PlatformSetting s) {
+            BigDecimal minDepositNgn,
+            boolean depositsPaused) {
+        public static AmountsResponse from(PlatformSetting s, boolean depositsPaused) {
             return new AmountsResponse(
                     s.getMinDepositGhs(),
                     s.getMinStakeGhs(),
@@ -24,7 +25,8 @@ public final class PlatformAmountsDtos {
                     s.getWithdrawalUnlockGhs(),
                     // Unset reads as the env default ₦2,000 — the value
                     // the NGN deposit and withdrawal endpoints enforce.
-                    s.getMinDepositNgn() != null ? s.getMinDepositNgn() : new BigDecimal("2000"));
+                    s.getMinDepositNgn() != null ? s.getMinDepositNgn() : new BigDecimal("2000"),
+                    depositsPaused);
         }
     }
 
