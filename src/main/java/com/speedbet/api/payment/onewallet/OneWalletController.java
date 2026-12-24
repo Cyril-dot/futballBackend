@@ -40,9 +40,6 @@ import java.util.Map;
  *            confirmed merchant_amount exactly once on succeeded)
  *   POST /api/deposits/onewallet/otp           {reference, otp}
  *   POST /api/wallet/deposit/onewallet/otp     (same)
- *   POST /api/deposits/onewallet/verify-number {phone, network, amount}
- *   POST /api/wallet/deposit/onewallet/verify-number       (same)
- *        -> provider body verbatim (verified, account_name, can_prompt, amount)
  *
  * Webhook (public — POST /api/webhooks/** is permitAll; identity is
  * the Ed25519 signature over the raw body, verified before any
@@ -81,16 +78,6 @@ public class OneWalletController {
             @RequestBody Map<String, Object> req) {
         return ResponseEntity.ok(ApiResponse.ok(
                 oneWalletService.submitOtp(user, req)));
-    }
-
-    @PostMapping({"/api/deposits/onewallet/verify-number",
-            "/api/wallet/deposit/onewallet/verify-number"})
-    public ResponseEntity<ApiResponse<Map<String, Object>>> verifyNumber(
-            @AuthenticationPrincipal User user,
-            HttpServletRequest request,
-            @RequestBody Map<String, Object> req) {
-        return ResponseEntity.ok(ApiResponse.ok(
-                oneWalletService.verifyNumber(user, request, req)));
     }
 
     /**

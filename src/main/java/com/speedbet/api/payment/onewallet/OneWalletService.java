@@ -276,40 +276,6 @@ public class OneWalletService {
         return initView(deposit, resp.body(), OneWalletSupport.readNextAction(resp.body()));
     }
 
-    // ─── Verify a number (pre-check, never prompts) ───────────────────────
-
-    public Map<String, Object> verifyNumber(User user, HttpServletRequest request,
-                                            Map<String, Object> req) {
-        if (user == null) throw ApiException.unauthorized("UNAUTHORIZED", "Please log in first.");
-        if (req == null) throw ApiException.badRequest("Enter a phone number.");
-        requireMsportClient(request);
-        depositPause.requireDepositsOpen();
-        requireSelectedForCountry("GHS");
-        OneWalletSettingsService.Resolved cfg = requireConfigured();
-
-        String phone = OneWalletSupport.normaliseGhanaPhone(str(req.get("phone")));
-        if (phone == null) {
-            throw ApiException.badRequest("invalid_phone", "Enter a valid Ghana mobile number.");
-        }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("phone", phone);
-        String network = OneWalletSupport.normaliseNetwork(str(req.get("network")));
-        if (network != null) body.put("network", network);
-        if (req.get("amount") != null) {
-            try {
-                body.put("amount_minor",
-                        OneWalletSupport.toMinor(parseAmount(req.get("amount"))));
-            } catch (IllegalArgumentException e) {
-                throw ApiException.badRequest(e.getMessage());
-            }
-            body.put("currency", "GHS");
-        }
-        OneWalletClient.ProviderResponse resp = client.verifyNumber(cfg, body);
-        if (!resp.ok()) throw OneWalletClient.providerException(resp);
-        // Passthrough verbatim: verified / account_name / can_prompt / amount block.
-        return resp.body();
-    }
-
     // ─── Webhook (signature already verified by the controller) ───────────
 
     /**

@@ -30,7 +30,6 @@ import java.util.concurrent.ConcurrentHashMap;
  *   POST /v1/payment_intents                      create (Idempotency-Key)
  *   GET  /v1/payment_intents/{id}                 re-query / confirm
  *   POST /v1/payment_intents/{id}/authorize       submit OTP
- *   POST /v1/verify-number                        Ghana number pre-check
  *   POST /v1/webhook_endpoints                    register webhook
  *   GET  /v1/me/deposit-fee, /v1/me/withdrawal-fee  SA fee display
  *   POST /v1/me/payouts                           payout (Idempotency-Key)
@@ -108,11 +107,6 @@ public class OneWalletClient {
                                       String intentId, String otp) {
         return call(cfg, "POST", "/payment_intents/" + encode(intentId) + "/authorize",
                 Map.of("otp", otp), null, CREATE_TIMEOUT, true);
-    }
-
-    public ProviderResponse verifyNumber(OneWalletSettingsService.Resolved cfg,
-                                         Map<String, Object> body) {
-        return call(cfg, "POST", "/verify-number", body, null, READ_TIMEOUT, true);
     }
 
     public ProviderResponse registerWebhook(OneWalletSettingsService.Resolved cfg,
