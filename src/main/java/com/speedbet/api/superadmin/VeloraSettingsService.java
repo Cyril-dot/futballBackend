@@ -82,9 +82,8 @@ public class VeloraSettingsService {
         if (row != null && row.getSecretKeyEncrypted() != null && !row.getSecretKeyEncrypted().isBlank()) {
             storedSecret = VeloraSettingsCrypto.decrypt(jwtSecret, row.getSecretKeyEncrypted());
         }
-        String secretKey = (storedSecret != null && !storedSecret.isBlank())
-                ? storedSecret
-                : (envSecretKey == null ? "" : envSecretKey.trim());
+        String secretKey = normaliseSecret(
+                (storedSecret != null && !storedSecret.isBlank()) ? storedSecret : envSecretKey);
 
         String approvedDomain = row != null && row.getApprovedDomain() != null
                 && !row.getApprovedDomain().isBlank()
@@ -190,10 +189,15 @@ public class VeloraSettingsService {
     }
 
     /**
-     * Read-only test connection: GET {baseUrl}/businesses/me/ with the
-     * stored secret. Never moves money, never returns the secret. 401
-     * means Velora is reachable but rejected the secret — reported as its
-     * own message, distinct from unreachable. Failures return
+     * Read-only test connection: GET {baseUrl}/payments/verify/<probe>/
+     * with the stored secret as Bearer. Never moves money, never returns
+     * the secret. NOTE: /businesses/me/ is the dashboard session endpoint
+     * (DRF "Token" auth) — a merchant Bearer secret there always reads
+     * "Authentication credentials were not provided" even when the key is
+     * correct, so it must never be used to test the secret. On the
+     * merchant verify endpoint Velora checks the secret first: 401
+     * "Invalid secret key." means rejected, while 404 (probe reference
+     * unknown) proves the secret was accepted. Failures return
      * {ok:false, message} rather than an HTTP error, per the panel contract.
      */
     public VeloraSettingsDtos.TestConnectionResponse testConnection() {
@@ -213,9 +217,10 @@ public class VeloraSettingsService {
         try {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(10))
+                    .followRedirects(HttpClient.Redirect.NEVER)
                     .build();
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(cfg.baseUrl() + "/businesses/me/"))
+                    .uri(URI.create(cfg.baseUrl() + "/payments/verify/crownbet-connection-test/"))
                     .timeout(TEST_CONNECTION_TIMEOUT)
                     .header("Authorization", "Bearer " + cfg.secretKey())
                     .header("Accept", "application/json")
@@ -232,7 +237,8 @@ public class VeloraSettingsService {
                             + " — check the base URL and try again.");
         }
 
-        if (status >= 200 && status < 300) {
+        // 404 = secret accepted, probe reference simply does not exist.
+        if ((status >= 200 && status < 300) || status == 404) {
             log.info("velora test-connection: ok");
             String domainNote = cfg.approvedDomain() == null || cfg.approvedDomain().isBlank()
                     ? " Approved domain is not set yet — save it before enabling deposits."
@@ -243,7 +249,7 @@ public class VeloraSettingsService {
         String message = switch (status) {
             case 401 -> "Velora is reachable but rejected the secret — check the secret saved in the super admin panel.";
             case 403 -> "Velora refused this secret — the domain may not be approved for this merchant yet.";
-            case 404 -> "No business endpoint at this base URL — check the base URL (expected "
+            case 404 -> "No merchant endpoint at this base URL — check the base URL (expected "
                     + DEFAULT_BASE_URL + ").";
             case 429 -> "Velora is limiting requests right now — try again in a few minutes.";
             default -> status >= 500
@@ -258,6 +264,20 @@ public class VeloraSettingsService {
                 : " (HTTP " + status + ").";
         log.warn("velora test-connection: status={}", status);
         return new VeloraSettingsDtos.TestConnectionResponse(false, message + detail);
+    }
+
+    /**
+     * Secret as sent in "Authorization: Bearer <secret>": trimmed, with a
+     * pasted "Bearer " prefix stripped so the header never doubles it.
+     * Null/blank in, empty out (callers assert non-empty before sending).
+     */
+    static String normaliseSecret(String raw) {
+        if (raw == null) return "";
+        String secret = raw.trim();
+        if (secret.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            secret = secret.substring(7).trim();
+        }
+        return secret;
     }
 
     /**

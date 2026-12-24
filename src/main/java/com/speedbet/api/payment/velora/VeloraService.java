@@ -460,9 +460,19 @@ public class VeloraService {
     private ProviderResponse callProvider(VeloraSettingsService.Resolved cfg, String method,
                                           String path, Map<String, Object> body,
                                           Duration timeout) {
+        // Never send an empty/missing Authorization header: Velora would
+        // answer "Authentication credentials were not provided" and the
+        // real cause (no secret configured) would be hidden.
+        if (cfg == null || cfg.secretKey() == null || cfg.secretKey().isBlank()) {
+            throw new ApiException(
+                    "Velora secret is not set — save it in the super admin Gateways panel.",
+                    HttpStatus.BAD_GATEWAY, "VELORA_NOT_CONFIGURED");
+        }
         try {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(CONNECT_TIMEOUT)
+                    // NEVER: a redirect follow can drop Authorization.
+                    .followRedirects(HttpClient.Redirect.NEVER)
                     .build();
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(cfg.baseUrl() + path))
