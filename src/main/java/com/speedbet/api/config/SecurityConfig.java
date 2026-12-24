@@ -96,6 +96,7 @@ public class SecurityConfig {
                         //   TennisMatchController → /api/public/tennis/**
                         //   MmaMatchController    → /api/public/mma/**
                         //   BaseballMatchController→/api/public/baseball/**
+                        .requestMatchers(HttpMethod.GET, "/api/version").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
 
                         // ── Public unauthenticated match endpoints ────────────────────────
