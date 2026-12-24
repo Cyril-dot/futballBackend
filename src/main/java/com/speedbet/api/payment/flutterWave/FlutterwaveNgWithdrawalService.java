@@ -102,14 +102,15 @@ public class FlutterwaveNgWithdrawalService {
     @Value("${app.flutterwave.secret-key:}")
     private String envSecretKey;
 
-    /** Env default for the NGN min withdrawal, kept so an env-set value still seeds the row. */
-    @Value("${app.platform.min-deposit-amount-ngn:2000}")
-    private BigDecimal minWithdrawalDefault;
-
-    /** The NGN min withdrawal for this call: the platform row when set, else the env default (₦2,000). */
+    /**
+     * The NGN min withdrawal: the super-admin-set minWithdrawalNgn
+     * (Gateways page Limits card), else the long-standing ₦2,000
+     * floor. Deliberately NOT minDepositNgn — the deposit minimum
+     * (₦20,000 today) must never become the payout minimum.
+     */
     private BigDecimal minWithdrawalNgn() {
-        var stored = platformSettings.current().getMinDepositNgn();
-        return stored != null ? stored : minWithdrawalDefault;
+        var stored = platformSettings.current().getMinWithdrawalNgn();
+        return stored != null ? stored : new BigDecimal("2000");
     }
 
     /** One transfer attempt: accepted (with the provider transfer id), definitively declined, or unknown. */
@@ -129,7 +130,7 @@ public class FlutterwaveNgWithdrawalService {
     public WithdrawalDto withdraw(User user, BigDecimal amount, String bankCode, String accountNumber) {
         if (amount == null) throw ApiException.badRequest("Amount is required");
         var min = minWithdrawalNgn();
-        if (amount.compareTo(min) < 0) {
+        if (min.signum() > 0 && amount.compareTo(min) < 0) {
             throw ApiException.badRequest("Minimum withdrawal is NGN " + min.toPlainString());
         }
         if (bankCode == null || bankCode.isBlank()) {

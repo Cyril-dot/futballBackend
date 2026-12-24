@@ -46,6 +46,12 @@ public class PlatformSettingsService {
         if (req.minDepositNgn() != null) {
             row.setMinDepositNgn(req.minDepositNgn());
         }
+        if (req.minWithdrawalGhs() != null) {
+            row.setMinWithdrawalGhs(req.minWithdrawalGhs());
+        }
+        if (req.minWithdrawalNgn() != null) {
+            row.setMinWithdrawalNgn(req.minWithdrawalNgn());
+        }
         row.setUpdatedAt(Instant.now());
         row.setUpdatedBy(updatedBy);
         return settings.save(row);

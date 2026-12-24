@@ -48,6 +48,11 @@ public class SuperAdminPlatformAmountsController {
         if (req.minDepositNgn() != null && req.minDepositNgn().signum() <= 0) {
             throw ApiException.badRequest("Min deposit (NGN) must be above 0.");
         }
+        // Min withdrawals stay optional; 0 = no minimum, negative is invalid.
+        if ((req.minWithdrawalGhs() != null && req.minWithdrawalGhs().signum() < 0)
+                || (req.minWithdrawalNgn() != null && req.minWithdrawalNgn().signum() < 0)) {
+            throw ApiException.badRequest("Min withdrawal cannot be below 0.");
+        }
         PlatformSetting saved = settingsService.save(req, admin != null ? admin.getEmail() : null);
         return ResponseEntity.ok(ApiResponse.ok(
                 PlatformAmountsDtos.AmountsResponse.from(saved, depositPause.isPaused()), "Platform amounts saved."));

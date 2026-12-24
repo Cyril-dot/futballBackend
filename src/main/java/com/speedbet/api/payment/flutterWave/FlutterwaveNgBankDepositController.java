@@ -3,6 +3,7 @@ package com.speedbet.api.payment.flutterWave;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.common.ApiResponse;
 import com.speedbet.api.referral.ReferralService;
+import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.user.User;
 import com.speedbet.api.wallet.WalletService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -76,9 +77,16 @@ public class FlutterwaveNgBankDepositController extends AbstractFlutterwaveDepos
     private final ReferralService   referralService;
     private final WebClient.Builder webClientBuilder;
     private final ObjectMapper      objectMapper;
+    private final PlatformSettingsService platformSettings;
 
     @Value("${app.platform.min-deposit-amount-ngn:20000}")
-    private BigDecimal minDeposit;
+    private BigDecimal minDepositDefault;
+
+    /** SA-set NGN min deposit is the single truth; env only seeds unset. */
+    private BigDecimal minDeposit() {
+        var stored = platformSettings.current().getMinDepositNgn();
+        return stored != null ? stored : minDepositDefault;
+    }
 
     /**
      * Publicly reachable base URL of THIS backend (e.g.
@@ -104,8 +112,9 @@ public class FlutterwaveNgBankDepositController extends AbstractFlutterwaveDepos
             HttpServletRequest servletRequest) {
 
         var amount = new BigDecimal(req.get("amount").toString());
+        var minDeposit = minDeposit();
         if (amount.compareTo(minDeposit) < 0) {
-            throw ApiException.badRequest("Minimum deposit is NGN " + minDeposit);
+            throw ApiException.badRequest("Minimum deposit is NGN " + minDeposit.toPlainString());
         }
 
         // Fall back to the phone number on file if the request doesn't override it.

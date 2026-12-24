@@ -15,6 +15,8 @@ public final class PlatformAmountsDtos {
             BigDecimal maxWinNgn,
             BigDecimal withdrawalUnlockGhs,
             BigDecimal minDepositNgn,
+            BigDecimal minWithdrawalGhs,
+            BigDecimal minWithdrawalNgn,
             boolean depositsPaused,
             String ghanaGateway,
             String nigeriaGateway,
@@ -35,14 +37,18 @@ public final class PlatformAmountsDtos {
                     // Unset reads as the env default ₦2,000 — the value
                     // the NGN deposit and withdrawal endpoints enforce.
                     s.getMinDepositNgn() != null ? s.getMinDepositNgn() : new BigDecimal("2000"),
+                    // Unset: Ghana no minimum (0), Nigeria the ₦2,000 floor.
+                    s.getMinWithdrawalGhs() != null ? s.getMinWithdrawalGhs() : BigDecimal.ZERO,
+                    s.getMinWithdrawalNgn() != null ? s.getMinWithdrawalNgn() : new BigDecimal("2000"),
                     depositsPaused, ghanaGateway, nigeriaGateway, oneWalletConfigured);
         }
     }
 
     /**
-     * All five original amounts are required; minDepositNgn is OPTIONAL
-     * — a missing or null value keeps the stored value, so older
-     * five-field saves keep working untouched.
+     * All five original amounts are required; minDepositNgn and the
+     * min-withdrawal pair are OPTIONAL — a missing or null value keeps
+     * the stored value, so older saves keep working untouched. A min
+     * withdrawal of 0 means no minimum.
      */
     public record UpdateAmountsRequest(
             BigDecimal minDepositGhs,
@@ -50,6 +56,8 @@ public final class PlatformAmountsDtos {
             BigDecimal maxWinGhs,
             BigDecimal maxWinNgn,
             BigDecimal withdrawalUnlockGhs,
-            BigDecimal minDepositNgn) {
+            BigDecimal minDepositNgn,
+            BigDecimal minWithdrawalGhs,
+            BigDecimal minWithdrawalNgn) {
     }
 }

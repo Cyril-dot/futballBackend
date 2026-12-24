@@ -54,6 +54,24 @@ public class PlatformSetting {
     @Column(name = "min_deposit_ngn")
     private BigDecimal minDepositNgn;
 
+    /**
+     * Min withdrawal in cedis, super-admin-set on the Gateways page.
+     * NULL reads as 0 (no minimum) — Ghana's behaviour before this
+     * field existed. Nullable so older rows keep working; the column
+     * auto-creates via ddl-auto=update, no manual SQL.
+     */
+    @Column(name = "min_withdrawal_ghs")
+    private BigDecimal minWithdrawalGhs;
+
+    /**
+     * Min withdrawal in Naira, super-admin-set. NULL reads as the
+     * long-standing ₦2,000 floor. Deliberately separate from
+     * minDepositNgn — raising the deposit minimum must never raise
+     * the payout minimum with it.
+     */
+    @Column(name = "min_withdrawal_ngn")
+    private BigDecimal minWithdrawalNgn;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 

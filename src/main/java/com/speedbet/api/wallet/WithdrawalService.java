@@ -1,6 +1,7 @@
 package com.speedbet.api.wallet;
 
 import com.speedbet.api.audit.AuditService;
+import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.common.ApiException;
 import com.speedbet.api.user.UserRepository;
 import com.speedbet.api.user.UserRole;
@@ -8,7 +9,6 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -35,9 +35,20 @@ public class WithdrawalService {
     private final AuditService                auditService;
     private final EntityManager               em;
     private final WithdrawalEmailService      withdrawalEmailService;
+    private final PlatformSettingsService     platformSettings;
 
-    @Value("${app.withdrawal.min-amount:5}")
-    private BigDecimal minWithdrawalAmount;
+    /**
+     * Super-admin-set min withdrawal (Gateways page Limits card) — the
+     * single truth per currency. Unset reads as Ghana 0 (no minimum,
+     * the long-standing behaviour) and Nigeria ₦2,000.
+     */
+    private BigDecimal minWithdrawal(String currency) {
+        var s = platformSettings.current();
+        if ("NGN".equalsIgnoreCase(currency)) {
+            return s.getMinWithdrawalNgn() != null ? s.getMinWithdrawalNgn() : new BigDecimal("2000");
+        }
+        return s.getMinWithdrawalGhs() != null ? s.getMinWithdrawalGhs() : BigDecimal.ZERO;
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Submit
@@ -55,8 +66,10 @@ public class WithdrawalService {
         if (req.getAmount() == null) {
             throw ApiException.badRequest("Amount is required");
         }
-        if (req.getAmount().compareTo(minWithdrawalAmount) < 0) {
-            throw ApiException.badRequest("Minimum withdrawal amount is " + minWithdrawalAmount);
+        String currency = req.getCurrency() != null ? req.getCurrency() : "GHS";
+        BigDecimal minWithdrawal = minWithdrawal(currency);
+        if (minWithdrawal.signum() > 0 && req.getAmount().compareTo(minWithdrawal) < 0) {
+            throw ApiException.badRequest("Minimum withdrawal amount is " + currency + " " + minWithdrawal.toPlainString());
         }
 
         var walletEntity = walletRepo.findByUserId(userId)

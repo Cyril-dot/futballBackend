@@ -6,7 +6,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.speedbet.api.common.ApiException;
 import com.speedbet.api.referral.ReferralService;
+import com.speedbet.api.superadmin.PlatformSettingsService;
 import com.speedbet.api.wallet.Transaction;
 import com.speedbet.api.wallet.TxKind;
 import com.speedbet.api.wallet.WalletService;
@@ -22,11 +24,19 @@ public class SimpleDepositService {
     private final SimpleDepositRepository repo;
     private final WalletService           walletService;
     private final ReferralService         referralService;
+    private final PlatformSettingsService platformSettings;
 
     // ── User: submit deposit request ───────────────────────────────────────────
 
     @Transactional
     public SimpleDeposit submit(UUID userId, SimpleDepositDtos.SubmitRequest req) {
+
+        // Manual deposits obey the same super-admin Ghana min deposit
+        // as every gateway rail — one setting, no hardcoded floor.
+        var min = platformSettings.current().getMinDepositGhs();
+        if (req.getAmount() == null || req.getAmount().compareTo(min) < 0) {
+            throw ApiException.badRequest("Minimum deposit is GHS " + min.toPlainString());
+        }
 
         SimpleDeposit deposit = SimpleDeposit.builder()
                 .userId(userId)
