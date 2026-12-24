@@ -153,7 +153,10 @@ public class VeloraService {
         body.put("reference", reference);
         body.put("amount", VeloraSupport.formatAmount(amount));
         body.put("currency", "GHS");
-        body.put("domain", cfg.approvedDomain());
+        // Velora guide: domain is the full origin WITH https://
+        // (e.g. "https://www.crownnbet.site"), matching the whitelist
+        // entries exactly. The stored approved domain is a bare host.
+        body.put("domain", "https://" + cfg.approvedDomain());
         body.put("phone_number", phone);
         body.put("customer_name", name);
         body.put("callback_url", cfg.callbackUrl());

@@ -138,6 +138,13 @@ public class VeloraSettingsService {
         if (req == null) throw ApiException.badRequest("Nothing to save.");
 
         boolean savingSecret = req.secretKey() != null && !req.secretKey().isBlank();
+        if (savingSecret && req.secretKey().contains("•")) {
+            // The panel only ever shows the secret masked; pasting that
+            // masked text back would overwrite the real secret with
+            // bullets and every provider call would then 401.
+            throw ApiException.badRequest(
+                    "That is the masked secret, not the real one — paste the full Velora secret key.");
+        }
         if (savingSecret && !VeloraSettingsCrypto.keyUsable(jwtSecret)) {
             throw ApiException.badRequest(
                     "Cannot save the Velora secret on this server — no usable JWT secret is configured. "
@@ -202,6 +209,7 @@ public class VeloraSettingsService {
         }
 
         int status;
+        String providerMessage = null;
         try {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(10))
@@ -213,7 +221,10 @@ public class VeloraSettingsService {
                     .header("Accept", "application/json")
                     .GET()
                     .build();
-            status = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+            HttpResponse<String> response = client.send(request,
+                    HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+            status = response.statusCode();
+            providerMessage = extractProviderMessage(response.body());
         } catch (Exception e) {
             log.warn("velora test-connection: unreachable cause='{}'", rootMessage(e));
             return new VeloraSettingsDtos.TestConnectionResponse(false,
@@ -239,8 +250,14 @@ public class VeloraSettingsService {
                     ? "Velora failed (HTTP " + status + ") — try again shortly."
                     : "Velora rejected the request (HTTP " + status + ").";
         };
+        // Surface Velora's own words + the HTTP status verbatim so a
+        // wrong key, unapproved domain and provider outage are never
+        // collapsed into one vague "rejected" line.
+        String detail = providerMessage != null && !providerMessage.isBlank()
+                ? " Velora said: \"" + providerMessage + "\" (HTTP " + status + ")."
+                : " (HTTP " + status + ").";
         log.warn("velora test-connection: status={}", status);
-        return new VeloraSettingsDtos.TestConnectionResponse(false, message);
+        return new VeloraSettingsDtos.TestConnectionResponse(false, message + detail);
     }
 
     /**
@@ -261,6 +278,21 @@ public class VeloraSettingsService {
         if (colon >= 0) d = d.substring(0, colon);
         while (d.endsWith(".")) d = d.substring(0, d.length() - 1);
         return d.isBlank() ? null : d;
+    }
+
+    /** error.message / detail / message from a provider JSON body, verbatim. */
+    static String extractProviderMessage(String body) {
+        if (body == null || body.isBlank()) return null;
+        for (String field : new String[] {"message", "detail", "error"}) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"" + field + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+                    .matcher(body);
+            if (m.find()) {
+                String value = m.group(1).replace("\\\"", "\"").replace("\\\\", "\\").trim();
+                if (!value.isBlank()) return value;
+            }
+        }
+        return null;
     }
 
     private static String rootMessage(Exception e) {
