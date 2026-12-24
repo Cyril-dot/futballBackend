@@ -12,8 +12,10 @@ import org.springframework.web.bind.annotation.*;
  * /api/super-admin/** SUPER_ADMIN rule, same as the AkwaPay/Velora
  * settings controllers).
  * GET /api/super-admin/gateway/active — {gateway, akwapayReady,
- *     veloraReady, veloraEnabled, onewalletReady, onewalletEnabled}
- * PUT /api/super-admin/gateway/active {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"} —
+ *     veloraReady, veloraEnabled, onewalletReady, onewalletEnabled,
+ *     opustackReady, opustackEnabled}
+ * PUT /api/super-admin/gateway/active
+ *     {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"|"OPUSTACK"} —
  *     persist the one active gateway; the other rail's new CrownBet
  *     deposits are then refused with 409 GATEWAY_INACTIVE.
  */

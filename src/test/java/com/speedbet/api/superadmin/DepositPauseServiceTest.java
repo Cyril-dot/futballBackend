@@ -37,6 +37,9 @@ class DepositPauseServiceTest {
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/deposit/flutterwave/ng-ussd/init")).isTrue();
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/deposit/flutterwave/ng-hosted/init")).isTrue();
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/deposit/flutterwave/v4/ng-opay/init")).isTrue();
+        // Velora / OpusTack Pay direct creates (no /init suffix).
+        assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/deposit/velora")).isTrue();
+        assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/deposit/opustack")).isTrue();
         // Manual proof submissions (USDT/Binance, bank, simple).
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/binance-deposits")).isTrue();
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/bank-deposits")).isTrue();
@@ -51,6 +54,10 @@ class DepositPauseServiceTest {
         assertThat(DepositPauseInterceptor.isDepositStart("GET", "/api/wallet/deposit/flutterwave/gh/status")).isFalse();
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/webhooks/akwapay")).isFalse();
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/webhooks/flutterwave")).isFalse();
+        // OpusTack Pay OTP submit, status poll and webhook complete in-flight money.
+        assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/wallet/deposit/opustack/otp")).isFalse();
+        assertThat(DepositPauseInterceptor.isDepositStart("GET", "/api/wallet/deposit/opustack/status/cbop-x")).isFalse();
+        assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/webhooks/opustack")).isFalse();
         // Admin approve of an already-submitted proof.
         assertThat(DepositPauseInterceptor.isDepositStart("POST", "/api/admin/binance-deposits/abc/approve")).isFalse();
         // Reads and withdrawals are untouched.

@@ -15,8 +15,8 @@ import java.util.Locale;
 
 /**
  * The single active Ghana deposit gateway: AkwaPay XOR Velora XOR
- * One Wallet, picked by the super admin. Selecting one blocks new
- * deposits on the others (HTTP 409, code GATEWAY_INACTIVE) — the
+ * One Wallet XOR OpusTack Pay, picked by the super admin. Selecting
+ * one blocks new deposits on the others (HTTP 409, code GATEWAY_INACTIVE) — the
  * customer page offers no gateway choice, it deposits through the
  * active rail only.
  *
@@ -26,10 +26,12 @@ import java.util.Locale;
  * deposits use) and, for One Wallet, to the MSport client
  * (X-Client: msport / MSport origin — CrownBet sends the same
  * X-Client header). MSport reads ONEWALLET while it is selected and
- * AKWAPAY otherwise, exactly as before One Wallet existed; every
- * other skin keeps AkwaPay exactly as before and always reads AKWAPAY
- * as its gateway. Nigeria has no gateway-select mechanism here — the
- * One Wallet master switch is its selection (OneWalletService).
+ * AKWAPAY otherwise, exactly as before One Wallet existed — Velora
+ * and OpusTack Pay stay CrownBet-only, so MSport also reads AKWAPAY
+ * while either of them is selected; every other skin keeps AkwaPay
+ * exactly as before and always reads AKWAPAY as its gateway. Nigeria
+ * has no gateway-select mechanism here — the One Wallet master
+ * switch is its selection (OneWalletService).
  *
  * Enforcement covers starting a deposit only. Status, OTP, callback
  * and webhook completion for in-flight payments are never blocked, so
@@ -44,20 +46,23 @@ public class GhanaGatewayService {
     public static final String AKWAPAY = "AKWAPAY";
     public static final String VELORA = "VELORA";
     public static final String ONEWALLET = "ONEWALLET";
+    public static final String OPUSTACK = "OPUSTACK";
     public static final String GATEWAY_INACTIVE = "GATEWAY_INACTIVE";
 
     private final GhanaGatewaySettingsRepository settings;
     private final AkwaPaySettingsService akwaPaySettings;
     private final VeloraSettingsService veloraSettings;
     private final OneWalletSettingsService oneWalletSettings;
+    private final OpusTackSettingsService opustackSettings;
 
     // ─── Pure selection logic (unit-tested) ───────────────────────────────
 
-    /** 'AKWAPAY'/'VELORA'/'ONEWALLET' (any case, trimmed), or null when not a valid gateway. */
+    /** 'AKWAPAY'/'VELORA'/'ONEWALLET'/'OPUSTACK' (any case, trimmed), or null when not a valid gateway. */
     public static String normalise(String gateway) {
         if (gateway == null) return null;
         String g = gateway.trim().toUpperCase(Locale.ROOT);
-        return (AKWAPAY.equals(g) || VELORA.equals(g) || ONEWALLET.equals(g)) ? g : null;
+        return (AKWAPAY.equals(g) || VELORA.equals(g) || ONEWALLET.equals(g)
+                || OPUSTACK.equals(g)) ? g : null;
     }
 
     /**
@@ -112,9 +117,20 @@ public class GhanaGatewayService {
         return oneWalletSettings.ready();
     }
 
+    /** OpusTack Pay master switch. Never throws. */
+    public boolean opustackEnabled() {
+        return opustackSettings.enabled();
+    }
+
+    /** OpusTack Pay ready = enabled flag on and a secret resolves. Never throws. */
+    public boolean opustackReady() {
+        return opustackSettings.ready();
+    }
+
     private boolean ready(String gateway) {
         if (VELORA.equals(gateway)) return veloraReady();
         if (ONEWALLET.equals(gateway)) return oneWalletReady();
+        if (OPUSTACK.equals(gateway)) return opustackReady();
         return akwapayReady();
     }
 
@@ -137,14 +153,16 @@ public class GhanaGatewayService {
     public GhanaGatewayDtos.ActiveGatewayResponse activeView() {
         return new GhanaGatewayDtos.ActiveGatewayResponse(
                 activeGateway(), akwapayReady(), veloraReady(), veloraEnabled(),
-                oneWalletReady(), oneWalletEnabled());
+                oneWalletReady(), oneWalletEnabled(),
+                opustackReady(), opustackEnabled());
     }
 
     /**
      * Customer view. CrownBet reads the active gateway and whether it
      * is ready. The MSport client reads ONEWALLET while One Wallet is
      * the selected gateway and AKWAPAY otherwise (its behaviour before
-     * One Wallet existed — Velora stays CrownBet-only). Every other
+     * One Wallet existed — Velora and OpusTack Pay stay CrownBet-only).
+     * Every other
      * skin keeps AkwaPay as before.
      */
     public GhanaGatewayDtos.DepositGatewayResponse depositView(User user, HttpServletRequest request) {
@@ -158,12 +176,12 @@ public class GhanaGatewayService {
         return new GhanaGatewayDtos.DepositGatewayResponse(AKWAPAY, akwapayReady());
     }
 
-    /** Persist the super admin's pick. Only 'AKWAPAY', 'VELORA' or 'ONEWALLET' is accepted. */
+    /** Persist the super admin's pick. Only 'AKWAPAY', 'VELORA', 'ONEWALLET' or 'OPUSTACK' is accepted. */
     @Transactional
     public GhanaGatewayDtos.ActiveGatewayResponse updateActive(String gateway, String updatedBy) {
         String picked = normalise(gateway);
         if (picked == null) {
-            throw ApiException.badRequest("Choose AKWAPAY, VELORA or ONEWALLET as the active Ghana deposit gateway.");
+            throw ApiException.badRequest("Choose AKWAPAY, VELORA, ONEWALLET or OPUSTACK as the active Ghana deposit gateway.");
         }
         GhanaGatewaySettings row = settings.findById(GhanaGatewaySettings.SINGLETON_ID)
                 .orElseGet(() -> GhanaGatewaySettings.builder()
@@ -210,6 +228,15 @@ public class GhanaGatewayService {
         if (!ONEWALLET.equals(activeGateway())) {
             throw new ApiException(
                     "One Wallet deposits are currently unavailable — please use the active deposit method.",
+                    HttpStatus.CONFLICT, GATEWAY_INACTIVE);
+        }
+    }
+
+    /** Block a new OpusTack Pay deposit when OpusTack Pay is not the active gateway. */
+    public void requireOpusTackActive() {
+        if (!OPUSTACK.equals(activeGateway())) {
+            throw new ApiException(
+                    "OpusTack Pay deposits are currently unavailable — please use the active deposit method.",
                     HttpStatus.CONFLICT, GATEWAY_INACTIVE);
         }
     }

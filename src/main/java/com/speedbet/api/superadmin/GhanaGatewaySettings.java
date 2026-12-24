@@ -8,7 +8,8 @@ import java.util.UUID;
 
 /**
  * Singleton row holding the ONE active Ghana deposit gateway for
- * CrownBet: 'AKWAPAY' or 'VELORA', never both. The super admin picks it
+ * CrownBet: 'AKWAPAY', 'VELORA', 'ONEWALLET' or 'OPUSTACK', never
+ * more than one. The super admin picks it
  * in the gateway panel; the customer deposit page shows no gateway
  * choice and simply deposits through whichever rail is active here.
  * A missing row reads as the resolved default (see
@@ -26,7 +27,7 @@ public class GhanaGatewaySettings {
     @Id
     private UUID id;
 
-    /** 'AKWAPAY' or 'VELORA' — the single active Ghana deposit gateway. */
+    /** 'AKWAPAY'/'VELORA'/'ONEWALLET'/'OPUSTACK' — the single active Ghana deposit gateway. */
     @Column(name = "active_gateway")
     private String activeGateway;
 

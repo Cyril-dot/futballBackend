@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Which Ghana deposit gateway the customer page deposits through.
- * GET /api/wallet/deposit/gateway → {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET",
+ * GET /api/wallet/deposit/gateway → {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"|"OPUSTACK",
  * enabled:boolean}. Authenticated (anyRequest().authenticated());
  * carries no secrets. CrownBet reads the super admin's single active
  * gateway; the MSport client reads ONEWALLET while it is selected and

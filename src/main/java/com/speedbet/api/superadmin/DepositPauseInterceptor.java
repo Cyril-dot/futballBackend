@@ -20,7 +20,7 @@ import java.util.Set;
  *   - the One Wallet init on its contract path
  *     (its /api/wallet/deposit/onewallet/init alias is covered by the
  *     /init rule below)
- *   - the Velora and Stripe deposit creates (no /init suffix)
+ *   - the Velora, OpusTack Pay and Stripe deposit creates (no /init suffix)
  *   - manual proof submissions (USDT/Binance, bank, simple)
  * Everything else passes untouched — status polls, OTP submit,
  * verify/complete calls, webhooks, callbacks and admin approve of
@@ -38,6 +38,7 @@ public class DepositPauseInterceptor implements HandlerInterceptor {
             "/api/deposits/onewallet/init",
             "/api/wallet/deposit/akwapay/verify",
             "/api/wallet/deposit/velora",
+            "/api/wallet/deposit/opustack",
             "/api/wallet/deposit/stripe/intent",
             "/api/wallet/binance-deposits",
             "/api/wallet/bank-deposits",

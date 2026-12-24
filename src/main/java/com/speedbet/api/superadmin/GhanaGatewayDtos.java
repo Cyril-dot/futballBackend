@@ -13,10 +13,12 @@ public final class GhanaGatewayDtos {
             boolean veloraReady,
             boolean veloraEnabled,
             boolean onewalletReady,
-            boolean onewalletEnabled) {
+            boolean onewalletEnabled,
+            boolean opustackReady,
+            boolean opustackEnabled) {
     }
 
-    /** Super-admin update: gateway is 'AKWAPAY', 'VELORA' or 'ONEWALLET'. */
+    /** Super-admin update: gateway is 'AKWAPAY', 'VELORA', 'ONEWALLET' or 'OPUSTACK'. */
     public record UpdateActiveGatewayRequest(String gateway) {
     }
 
