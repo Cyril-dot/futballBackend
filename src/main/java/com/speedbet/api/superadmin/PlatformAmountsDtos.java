@@ -15,8 +15,17 @@ public final class PlatformAmountsDtos {
             BigDecimal maxWinNgn,
             BigDecimal withdrawalUnlockGhs,
             BigDecimal minDepositNgn,
-            boolean depositsPaused) {
+            boolean depositsPaused,
+            String ghanaGateway,
+            String nigeriaGateway,
+            boolean oneWalletConfigured) {
         public static AmountsResponse from(PlatformSetting s, boolean depositsPaused) {
+            return from(s, depositsPaused, "akwapay", "flutterwave", false);
+        }
+
+        public static AmountsResponse from(PlatformSetting s, boolean depositsPaused,
+                                           String ghanaGateway, String nigeriaGateway,
+                                           boolean oneWalletConfigured) {
             return new AmountsResponse(
                     s.getMinDepositGhs(),
                     s.getMinStakeGhs(),
@@ -26,7 +35,7 @@ public final class PlatformAmountsDtos {
                     // Unset reads as the env default ₦2,000 — the value
                     // the NGN deposit and withdrawal endpoints enforce.
                     s.getMinDepositNgn() != null ? s.getMinDepositNgn() : new BigDecimal("2000"),
-                    depositsPaused);
+                    depositsPaused, ghanaGateway, nigeriaGateway, oneWalletConfigured);
         }
     }
 

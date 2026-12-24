@@ -20,10 +20,16 @@ public class PublicPlatformAmountsController {
 
     private final PlatformSettingsService settingsService;
     private final DepositPauseService depositPause;
+    private final GhanaGatewayService ghanaGateway;
+    private final OneWalletSettingsService oneWalletSettings;
 
     @GetMapping
     public ResponseEntity<ApiResponse<PlatformAmountsDtos.AmountsResponse>> get() {
         return ResponseEntity.ok(ApiResponse.ok(
-                PlatformAmountsDtos.AmountsResponse.from(settingsService.current(), depositPause.isPaused())));
+                PlatformAmountsDtos.AmountsResponse.from(settingsService.current(), depositPause.isPaused(),
+                        ghanaGateway.activeGateway().toLowerCase(),
+                        oneWalletSettings.nigeriaSelected() && oneWalletSettings.enabled()
+                                ? "onewallet" : "flutterwave",
+                        oneWalletSettings.ready())));
     }
 }

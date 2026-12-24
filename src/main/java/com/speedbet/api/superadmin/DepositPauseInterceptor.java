@@ -17,6 +17,9 @@ import java.util.Set;
  *   - any /api/wallet/deposit/** init endpoint (every gateway rail:
  *     direct push, hosted checkout, bank transfer, USSD, card, OPay)
  *   - the AkwaPay verify-first check (part of starting that deposit)
+ *   - the One Wallet init + verify-number check on its contract paths
+ *     (its /api/wallet/deposit/onewallet/init alias is covered by the
+ *     /init rule below)
  *   - the Velora and Stripe deposit creates (no /init suffix)
  *   - manual proof submissions (USDT/Binance, bank, simple)
  * Everything else passes untouched — status polls, OTP submit,
@@ -32,6 +35,9 @@ public class DepositPauseInterceptor implements HandlerInterceptor {
 
     /** Deposit creates whose path carries no /init segment. */
     private static final Set<String> EXACT_STARTS = Set.of(
+            "/api/deposits/onewallet/init",
+            "/api/deposits/onewallet/verify-number",
+            "/api/wallet/deposit/onewallet/verify-number",
             "/api/wallet/deposit/akwapay/verify",
             "/api/wallet/deposit/velora",
             "/api/wallet/deposit/stripe/intent",
