@@ -29,7 +29,7 @@ import java.util.Map;
  *        -> {reference, status, nextAction:"approve_prompt"}
  *           (unknownOutcome:true when the charge outcome is unknown —
  *           poll status, never re-charge)
- *   GET  /api/wallet/deposit/fastpay/status/{reference}
+ *   GET  /api/wallet/deposit/fastpay/{reference}/status
  *        -> {reference, status, credited, amount, failureMessage}
  *           (owner-only; verifies with FastPay and credits exactly
  *           once on a verified SUCCESS)
@@ -58,7 +58,8 @@ public class FastPayController {
                 fastpayService.initiateDeposit(user, request, req)));
     }
 
-    @GetMapping("/api/wallet/deposit/fastpay/status/{reference}")
+    @GetMapping({"/api/wallet/deposit/fastpay/{reference}/status",
+            "/api/wallet/deposit/fastpay/status/{reference}"})
     public ResponseEntity<ApiResponse<Map<String, Object>>> status(
             @AuthenticationPrincipal User user,
             @PathVariable String reference) {

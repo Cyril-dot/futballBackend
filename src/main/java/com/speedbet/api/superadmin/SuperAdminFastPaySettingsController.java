@@ -41,7 +41,7 @@ public class SuperAdminFastPaySettingsController {
         return ResponseEntity.ok(ApiResponse.ok(saved, "FastPay settings saved."));
     }
 
-    @PostMapping("/test-connection")
+    @PostMapping({"/test-connection", "/settings/test-connection"})
     public ResponseEntity<ApiResponse<FastPaySettingsDtos.TestConnectionResponse>> test() {
         return ResponseEntity.ok(ApiResponse.ok(settingsService.testConnection()));
     }

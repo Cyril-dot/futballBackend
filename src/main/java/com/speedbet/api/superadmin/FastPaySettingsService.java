@@ -138,6 +138,7 @@ public class FastPaySettingsService {
                 r.webhookSecret() != null && !r.webhookSecret().isBlank(),
                 FastPaySettingsCrypto.mask(r.webhookSecret()),
                 r.baseUrl(),
+                r.callbackUrl(),
                 r.callbackUrl());
     }
 

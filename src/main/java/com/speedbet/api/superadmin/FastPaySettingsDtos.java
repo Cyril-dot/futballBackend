@@ -19,7 +19,8 @@ public final class FastPaySettingsDtos {
             boolean webhookSecretConfigured,
             String webhookSecretMasked,
             String baseUrl,
-            String callbackUrl) {
+            String callbackUrl,
+            String webhookUrl) {
     }
 
     /**

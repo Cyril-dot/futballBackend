@@ -507,6 +507,8 @@ public class FastPayService {
         if (unknownOutcome) view.put("unknownOutcome", true);
         if (deposit.getFailureMessage() != null) {
             view.put("failureMessage", deposit.getFailureMessage());
+        view.put("message", deposit.getFailureMessage());
+            view.put("message", deposit.getFailureMessage());
         }
         return view;
     }
@@ -519,6 +521,7 @@ public class FastPayService {
         view.put("credited", deposit.isCredited());
         view.put("amount", deposit.getAmountGhs());
         view.put("failureMessage", deposit.getFailureMessage());
+        view.put("message", deposit.getFailureMessage());
         view.put("nextAction", "pending".equals(deposit.getStatus())
                 ? (deposit.getNextAction() != null ? deposit.getNextAction() : "approve_prompt")
                 : null);
