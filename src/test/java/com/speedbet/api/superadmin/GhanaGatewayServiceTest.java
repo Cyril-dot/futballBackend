@@ -29,6 +29,7 @@ class GhanaGatewayServiceTest {
         assertThat(GhanaGatewayService.resolveActive("AKWAPAY", false, true)).isEqualTo("AKWAPAY");
         assertThat(GhanaGatewayService.resolveActive(" velora ", true, true)).isEqualTo("VELORA");
         assertThat(GhanaGatewayService.resolveActive("OPUSTACK", true, true)).isEqualTo("OPUSTACK");
+        assertThat(GhanaGatewayService.resolveActive("FASTPAY", true, true)).isEqualTo("FASTPAY");
     }
 
     @Test
@@ -44,6 +45,7 @@ class GhanaGatewayServiceTest {
         assertThat(GhanaGatewayService.normalise("velora")).isEqualTo("VELORA");
         assertThat(GhanaGatewayService.normalise("onewallet")).isEqualTo("ONEWALLET");
         assertThat(GhanaGatewayService.normalise(" opustack ")).isEqualTo("OPUSTACK");
+        assertThat(GhanaGatewayService.normalise(" fastpay ")).isEqualTo("FASTPAY");
         assertThat(GhanaGatewayService.normalise("both")).isNull();
         assertThat(GhanaGatewayService.normalise(null)).isNull();
         assertThat(GhanaGatewayService.normalise("  ")).isNull();

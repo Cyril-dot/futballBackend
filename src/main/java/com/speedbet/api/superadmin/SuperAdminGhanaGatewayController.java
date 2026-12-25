@@ -13,9 +13,9 @@ import org.springframework.web.bind.annotation.*;
  * settings controllers).
  * GET /api/super-admin/gateway/active — {gateway, akwapayReady,
  *     veloraReady, veloraEnabled, onewalletReady, onewalletEnabled,
- *     opustackReady, opustackEnabled}
+ *     opustackReady, opustackEnabled, fastpayReady, fastpayEnabled}
  * PUT /api/super-admin/gateway/active
- *     {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"|"OPUSTACK"} —
+ *     {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"|"OPUSTACK"|"FASTPAY"} —
  *     persist the one active gateway; the other rail's new CrownBet
  *     deposits are then refused with 409 GATEWAY_INACTIVE.
  */
