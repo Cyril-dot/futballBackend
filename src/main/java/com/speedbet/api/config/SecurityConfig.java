@@ -470,6 +470,9 @@ public class SecurityConfig {
                 "https://www.crownnbet.site",
                 "https://crownnbet.site",
                 "https://mega-lyart-six.vercel.app",
+
+                // ── 360 soccer betting (360bet) ───────────────────────
+                "https://360bett.vercel.app",
                 "https://www.superrbett.xyz",
                 "https://superrbett.xyz",
                 "https://luckysttake.site",
