@@ -98,7 +98,36 @@ public class EspnFootballDataService {
         JAPANESE_J1         ("jpn.1",  "J1 League",                     false),
         KOREAN_KL           ("kor.1",  "Korean K League 1",             false),
         AUSTRALIAN_ALEAGUE  ("aus.1",  "Australian A-League",           false),
-        INDIAN_SL           ("ind.1",  "Indian Super League",           false);
+        INDIAN_SL           ("ind.1",  "Indian Super League",           false),
+        // Second divisions + more (ESPN slugs verified 200 2026-12-29)
+        ENGLISH_LEAGUE_ONE  ("eng.3",  "English League One",            false),
+        ENGLISH_LEAGUE_TWO  ("eng.4",  "English League Two",            false),
+        ENGLISH_NATIONAL    ("eng.5",  "English National League",       false),
+        LA_LIGA_2           ("esp.2",  "Spanish LaLiga 2",              false),
+        BUNDESLIGA_2        ("ger.2",  "German 2. Bundesliga",          false),
+        SERIE_B             ("ita.2",  "Italian Serie B",               false),
+        LIGUE_2             ("fra.2",  "French Ligue 2",                false),
+        EERSTE_DIVISIE      ("ned.2",  "Dutch Eerste Divisie",          false),
+        SCOTTISH_CHAMP      ("sco.2",  "Scottish Championship",         false),
+        SCOTTISH_LEAGUE_ONE ("sco.3",  "Scottish League One",           false),
+        TURKISH_1_LIG       ("tur.2",  "Turkish 1. Ligi",               false),
+        MEXICAN_EXPANSION   ("mex.2",  "Mexican Liga de Expansion MX",  false),
+        BRAZILIAN_SERIE_B   ("bra.2",  "Brazilian Serie B",             false),
+        ARGENTINE_NACIONAL  ("arg.2",  "Argentine Nacional B",          false),
+        DANISH_1_DIV        ("den.2",  "Danish 1. Division",            false),
+        SWEDISH_SUPERETTAN  ("swe.2",  "Swedish SuperEttan",            false),
+        NORWEGIAN_1_DIV     ("nor.2",  "Norwegian 1. Division",         false),
+        SWISS_CHALLENGE     ("sui.2",  "Swiss Challenge League",        false),
+        AUSTRIAN_DIV1       ("aut.2",  "Austrian Division I",           false),
+        COLOMBIAN_PRIMERA_B ("col.2",  "Colombian Primera B",           false),
+        CHILEAN_SEGUNDA     ("chi.2",  "Chilean Segunda Division",      false),
+        PERUVIAN_SEGUNDA    ("per.2",  "Peruvian Segunda Division",     false),
+        URUGUAYAN_SEGUNDA   ("uru.2",  "Uruguayan Segunda Division",    false),
+        ECUADOR_SERIE_B     ("ecu.2",  "Ecuador Serie B",               false),
+        PARAGUAY_SEGUNDA    ("par.2",  "Paraguayan Segunda Division",   false),
+        INDIAN_FL           ("ind.2",  "Indian Football League",        false),
+        SPANISH_LIGA_F      ("esp.w.1","Spanish Liga F",                false),
+        USA_WOMENS          ("usa.w.1","USA Womens League",             false);
 
         private final String  slug;
         private final String  displayName;
@@ -166,7 +195,11 @@ public class EspnFootballDataService {
         INTERNATIONAL_CHAMPS_CUP ("global.champs_cup",     "International Champions Cup",  false),
         EMIRATES_CUP             ("friendly.emirates_cup", "Emirates Cup",                 false),
         INTERNATIONAL_FRIENDLY   ("fifa.friendly",         "International Friendly",       false),
-        NON_FIFA_FRIENDLY        ("nonfifa",               "Non-FIFA Friendly",            false);
+        NON_FIFA_FRIENDLY        ("nonfifa",               "Non-FIFA Friendly",            false),
+        UCL_QUALIFYING           ("uefa.champions_qual",   "UEFA Champions League Qualifying", false),
+        UEL_QUALIFYING           ("uefa.europa_qual",      "UEFA Europa League Qualifying",    false),
+        CAF_CONFEDERATION        ("caf.confed",            "CAF Confederation Cup",            false),
+        FIFA_WORLD_CUP           ("fifa.world",            "FIFA World Cup",                   false);
 
         private final String  slug;
         private final String  displayName;
@@ -619,11 +652,11 @@ public class EspnFootballDataService {
 
     /** Kept for backwards compatibility Ã¢ÂÂ delegates to the 3-day window. */
     public Map<String, List<Map<String, Object>>> getUpcomingFixturesNext7Days() {
-        return getUpcomingFixturesNextDays(3);
+        return getUpcomingFixturesNextDays(7);
     }
 
     public List<Map<String, Object>> getUpcomingFixturesNext7DaysFlatList() {
-        return cachedStd("upcoming:next3days:flat", () -> {
+        return cachedStd("upcoming:next7days:flat", () -> {
             List<Map<String, Object>> flat = new ArrayList<>();
             for (List<Map<String, Object>> dayFixtures : getUpcomingFixturesNext7Days().values()) {
                 flat.addAll(dayFixtures);
