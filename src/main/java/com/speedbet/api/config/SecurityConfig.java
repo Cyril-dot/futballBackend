@@ -473,6 +473,9 @@ public class SecurityConfig {
 
                 // ── 360 soccer betting (360bet) ───────────────────────
                 "https://360bett.vercel.app",
+
+                // ── APEXBETplus (22bet) ───────────────────────────────
+                "https://22bet-drab.vercel.app",
                 "https://www.superrbett.xyz",
                 "https://superrbett.xyz",
                 "https://luckysttake.site",
