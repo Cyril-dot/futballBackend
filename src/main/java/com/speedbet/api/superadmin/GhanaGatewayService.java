@@ -15,7 +15,7 @@ import java.util.Locale;
 
 /**
  * The single active Ghana deposit gateway: AkwaPay XOR Velora XOR
- * One Wallet XOR OpusTack Pay XOR FastPay, picked by the super
+ * One Wallet XOR OpusTack Pay XOR FastPay XOR kevPay, picked by the super
  * admin. Selecting
  * one blocks new deposits on the others (HTTP 409, code GATEWAY_INACTIVE) — the
  * customer page offers no gateway choice, it deposits through the
@@ -50,6 +50,7 @@ public class GhanaGatewayService {
     public static final String ONEWALLET = "ONEWALLET";
     public static final String OPUSTACK = "OPUSTACK";
     public static final String FASTPAY = "FASTPAY";
+    public static final String KEVPAY = "KEVPAY";
     public static final String GATEWAY_INACTIVE = "GATEWAY_INACTIVE";
 
     private final GhanaGatewaySettingsRepository settings;
@@ -58,15 +59,16 @@ public class GhanaGatewayService {
     private final OneWalletSettingsService oneWalletSettings;
     private final OpusTackSettingsService opustackSettings;
     private final FastPaySettingsService fastpaySettings;
+    private final KevPaySettingsService kevpaySettings;
 
     // ─── Pure selection logic (unit-tested) ───────────────────────────────
 
-    /** 'AKWAPAY'/'VELORA'/'ONEWALLET'/'OPUSTACK'/'FASTPAY' (any case, trimmed), or null when not a valid gateway. */
+    /** 'AKWAPAY'/'VELORA'/'ONEWALLET'/'OPUSTACK'/'FASTPAY'/'KEVPAY' (any case, trimmed), or null when not a valid gateway. */
     public static String normalise(String gateway) {
         if (gateway == null) return null;
         String g = gateway.trim().toUpperCase(Locale.ROOT);
         return (AKWAPAY.equals(g) || VELORA.equals(g) || ONEWALLET.equals(g)
-                || OPUSTACK.equals(g) || FASTPAY.equals(g)) ? g : null;
+                || OPUSTACK.equals(g) || FASTPAY.equals(g) || KEVPAY.equals(g)) ? g : null;
     }
 
     /**
@@ -141,11 +143,22 @@ public class GhanaGatewayService {
         return fastpaySettings.ready();
     }
 
+    /** kevPay master switch. Never throws. */
+    public boolean kevpayEnabled() {
+        return kevpaySettings.enabled();
+    }
+
+    /** kevPay ready = enabled flag on and the secret resolves. Never throws. */
+    public boolean kevpayReady() {
+        return kevpaySettings.ready();
+    }
+
     private boolean ready(String gateway) {
         if (VELORA.equals(gateway)) return veloraReady();
         if (ONEWALLET.equals(gateway)) return oneWalletReady();
         if (OPUSTACK.equals(gateway)) return opustackReady();
         if (FASTPAY.equals(gateway)) return fastpayReady();
+        if (KEVPAY.equals(gateway)) return kevpayReady();
         return akwapayReady();
     }
 
@@ -170,7 +183,8 @@ public class GhanaGatewayService {
                 activeGateway(), akwapayReady(), veloraReady(), veloraEnabled(),
                 oneWalletReady(), oneWalletEnabled(),
                 opustackReady(), opustackEnabled(),
-                fastpayReady(), fastpayEnabled());
+                fastpayReady(), fastpayEnabled(),
+                kevpayReady(), kevpayEnabled());
     }
 
     /**
@@ -193,12 +207,12 @@ public class GhanaGatewayService {
         return new GhanaGatewayDtos.DepositGatewayResponse(AKWAPAY, akwapayReady());
     }
 
-    /** Persist the super admin's pick. Only 'AKWAPAY', 'VELORA', 'ONEWALLET', 'OPUSTACK' or 'FASTPAY' is accepted. */
+    /** Persist the super admin's pick. Only 'AKWAPAY', 'VELORA', 'ONEWALLET', 'OPUSTACK', 'FASTPAY' or 'KEVPAY' is accepted. */
     @Transactional
     public GhanaGatewayDtos.ActiveGatewayResponse updateActive(String gateway, String updatedBy) {
         String picked = normalise(gateway);
         if (picked == null) {
-            throw ApiException.badRequest("Choose AKWAPAY, VELORA, ONEWALLET, OPUSTACK or FASTPAY as the active Ghana deposit gateway.");
+            throw ApiException.badRequest("Choose AKWAPAY, VELORA, ONEWALLET, OPUSTACK, FASTPAY or KEVPAY as the active Ghana deposit gateway.");
         }
         GhanaGatewaySettings row = settings.findById(GhanaGatewaySettings.SINGLETON_ID)
                 .orElseGet(() -> GhanaGatewaySettings.builder()
@@ -263,6 +277,15 @@ public class GhanaGatewayService {
         if (!FASTPAY.equals(activeGateway())) {
             throw new ApiException(
                     "FastPay deposits are currently unavailable — please use the active deposit method.",
+                    HttpStatus.CONFLICT, GATEWAY_INACTIVE);
+        }
+    }
+
+    /** Block a new kevPay deposit when kevPay is not the active gateway. */
+    public void requireKevPayActive() {
+        if (!KEVPAY.equals(activeGateway())) {
+            throw new ApiException(
+                    "kevPay deposits are currently unavailable — please use the active deposit method.",
                     HttpStatus.CONFLICT, GATEWAY_INACTIVE);
         }
     }
