@@ -478,6 +478,8 @@ public class SecurityConfig {
 
                 // ── APEXBETplus (22bet) ───────────────────────────────
                 "https://22bet-drab.vercel.app",
+                "https://www.apexbetplus.win",
+                "https://apexbetplus.win",
                 "https://www.superrbett.xyz",
                 "https://superrbett.xyz",
                 "https://luckysttake.site",
