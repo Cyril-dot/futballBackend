@@ -9,10 +9,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Promotes one existing account to SUPER_ADMIN on startup, gated by the
- * SEED_SUPER_ADMIN_PHONE env var. The futballBackend codebase is shared
- * across deployments (CrownBet, APEX, 360), so this only fires on the
- * deployment where the env var is set. No-op everywhere else.
+ * Promotes one existing account to SUPER_ADMIN on startup. The phone is
+ * baked in as the default (owner has no server/env access); the
+ * SEED_SUPER_ADMIN_PHONE env var can override it per deployment.
  *
  * The account must already exist (registered normally); this only flips
  * role/status/verified. It never creates accounts or touches passwords.
@@ -24,7 +23,7 @@ public class SuperAdminSeedSync implements ApplicationRunner {
 
     private final JdbcTemplate jdbc;
 
-    @Value("${SEED_SUPER_ADMIN_PHONE:}")
+    @Value("${SEED_SUPER_ADMIN_PHONE:0502828498}")
     private String seedPhone;
 
     @Override
