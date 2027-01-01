@@ -13,11 +13,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Which Ghana deposit gateway the customer page deposits through.
- * GET /api/wallet/deposit/gateway → {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"|"OPUSTACK"|"FASTPAY"|"KEVPAY",
+ * GET /api/wallet/deposit/gateway → {gateway:"AKWAPAY"|"VELORA"|"ONEWALLET"|"OPUSTACK"|"FASTPAY"|"KEVPAY"|"PAYTELLER",
  * enabled:boolean}. Authenticated (anyRequest().authenticated());
- * carries no secrets. CrownBet reads the super admin's single active
- * gateway; the MSport client reads ONEWALLET while it is selected and
- * AKWAPAY otherwise; other skins always read AKWAPAY.
+ * carries no secrets. CrownBet and 360 Soccer Betting read the super
+ * admin's single active gateway; the MSport client reads ONEWALLET
+ * while it is selected and AKWAPAY otherwise; other skins always
+ * read AKWAPAY.
  */
 @RestController
 @RequiredArgsConstructor

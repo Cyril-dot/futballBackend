@@ -15,7 +15,8 @@ import java.util.Locale;
 
 /**
  * The single active Ghana deposit gateway: AkwaPay XOR Velora XOR
- * One Wallet XOR OpusTack Pay XOR FastPay XOR kevPay, picked by the super
+ * One Wallet XOR OpusTack Pay XOR FastPay XOR kevPay XOR PayTeller,
+ * picked by the super
  * admin. Selecting
  * one blocks new deposits on the others (HTTP 409, code GATEWAY_INACTIVE) — the
  * customer page offers no gateway choice, it deposits through the
@@ -24,7 +25,9 @@ import java.util.Locale;
  * Scope: this backend is shared with other skins, so the selection and
  * its enforcement apply to CrownBet (CrownBet origin, stamped
  * crown_bet account, or phone-only account — the same test Velora
- * deposits use) and, for One Wallet, to the MSport client
+ * deposits use), to 360 Soccer Betting origins (which read the
+ * active gateway like CrownBet), and, for One Wallet, to the MSport
+ * client
  * (X-Client: msport / MSport origin — CrownBet sends the same
  * X-Client header). MSport reads ONEWALLET while it is selected and
  * AKWAPAY otherwise, exactly as before One Wallet existed — Velora
@@ -51,6 +54,7 @@ public class GhanaGatewayService {
     public static final String OPUSTACK = "OPUSTACK";
     public static final String FASTPAY = "FASTPAY";
     public static final String KEVPAY = "KEVPAY";
+    public static final String PAYTELLER = "PAYTELLER";
     public static final String GATEWAY_INACTIVE = "GATEWAY_INACTIVE";
 
     private final GhanaGatewaySettingsRepository settings;
@@ -60,15 +64,17 @@ public class GhanaGatewayService {
     private final OpusTackSettingsService opustackSettings;
     private final FastPaySettingsService fastpaySettings;
     private final KevPaySettingsService kevpaySettings;
+    private final PayTellerSettingsService paytellerSettings;
 
     // ─── Pure selection logic (unit-tested) ───────────────────────────────
 
-    /** 'AKWAPAY'/'VELORA'/'ONEWALLET'/'OPUSTACK'/'FASTPAY'/'KEVPAY' (any case, trimmed), or null when not a valid gateway. */
+    /** 'AKWAPAY'/'VELORA'/'ONEWALLET'/'OPUSTACK'/'FASTPAY'/'KEVPAY'/'PAYTELLER' (any case, trimmed), or null when not a valid gateway. */
     public static String normalise(String gateway) {
         if (gateway == null) return null;
         String g = gateway.trim().toUpperCase(Locale.ROOT);
         return (AKWAPAY.equals(g) || VELORA.equals(g) || ONEWALLET.equals(g)
-                || OPUSTACK.equals(g) || FASTPAY.equals(g) || KEVPAY.equals(g)) ? g : null;
+                || OPUSTACK.equals(g) || FASTPAY.equals(g) || KEVPAY.equals(g)
+                || PAYTELLER.equals(g)) ? g : null;
     }
 
     /**
@@ -153,12 +159,23 @@ public class GhanaGatewayService {
         return kevpaySettings.ready();
     }
 
+    /** PayTeller master switch. Never throws. */
+    public boolean paytellerEnabled() {
+        return paytellerSettings.enabled();
+    }
+
+    /** PayTeller ready = enabled flag on and apiKey+merchantId+username resolve. Never throws. */
+    public boolean paytellerReady() {
+        return paytellerSettings.ready();
+    }
+
     private boolean ready(String gateway) {
         if (VELORA.equals(gateway)) return veloraReady();
         if (ONEWALLET.equals(gateway)) return oneWalletReady();
         if (OPUSTACK.equals(gateway)) return opustackReady();
         if (FASTPAY.equals(gateway)) return fastpayReady();
         if (KEVPAY.equals(gateway)) return kevpayReady();
+        if (PAYTELLER.equals(gateway)) return paytellerReady();
         return akwapayReady();
     }
 
@@ -184,12 +201,14 @@ public class GhanaGatewayService {
                 oneWalletReady(), oneWalletEnabled(),
                 opustackReady(), opustackEnabled(),
                 fastpayReady(), fastpayEnabled(),
-                kevpayReady(), kevpayEnabled());
+                kevpayReady(), kevpayEnabled(),
+                paytellerReady(), paytellerEnabled());
     }
 
     /**
-     * Customer view. CrownBet reads the active gateway and whether it
-     * is ready. The MSport client reads ONEWALLET while One Wallet is
+     * Customer view. CrownBet and 360 Soccer Betting read the active
+     * gateway and whether it is ready. The MSport client reads
+     * ONEWALLET while One Wallet is
      * the selected gateway and AKWAPAY otherwise (its behaviour before
      * One Wallet existed — Velora, OpusTack Pay and FastPay stay
      * CrownBet-only).
@@ -197,7 +216,7 @@ public class GhanaGatewayService {
      * skin keeps AkwaPay as before.
      */
     public GhanaGatewayDtos.DepositGatewayResponse depositView(User user, HttpServletRequest request) {
-        if (isCrownBet(user, request)) {
+        if (isCrownBet(user, request) || MsportOrigin.is360(request)) {
             String active = activeGateway();
             return new GhanaGatewayDtos.DepositGatewayResponse(active, ready(active));
         }
@@ -207,12 +226,12 @@ public class GhanaGatewayService {
         return new GhanaGatewayDtos.DepositGatewayResponse(AKWAPAY, akwapayReady());
     }
 
-    /** Persist the super admin's pick. Only 'AKWAPAY', 'VELORA', 'ONEWALLET', 'OPUSTACK', 'FASTPAY' or 'KEVPAY' is accepted. */
+    /** Persist the super admin's pick. Only 'AKWAPAY', 'VELORA', 'ONEWALLET', 'OPUSTACK', 'FASTPAY', 'KEVPAY' or 'PAYTELLER' is accepted. */
     @Transactional
     public GhanaGatewayDtos.ActiveGatewayResponse updateActive(String gateway, String updatedBy) {
         String picked = normalise(gateway);
         if (picked == null) {
-            throw ApiException.badRequest("Choose AKWAPAY, VELORA, ONEWALLET, OPUSTACK, FASTPAY or KEVPAY as the active Ghana deposit gateway.");
+            throw ApiException.badRequest("Choose AKWAPAY, VELORA, ONEWALLET, OPUSTACK, FASTPAY, KEVPAY or PAYTELLER as the active Ghana deposit gateway.");
         }
         GhanaGatewaySettings row = settings.findById(GhanaGatewaySettings.SINGLETON_ID)
                 .orElseGet(() -> GhanaGatewaySettings.builder()
@@ -286,6 +305,15 @@ public class GhanaGatewayService {
         if (!KEVPAY.equals(activeGateway())) {
             throw new ApiException(
                     "kevPay deposits are currently unavailable — please use the active deposit method.",
+                    HttpStatus.CONFLICT, GATEWAY_INACTIVE);
+        }
+    }
+
+    /** Block a new PayTeller deposit when PayTeller is not the active gateway. */
+    public void requirePayTellerActive() {
+        if (!PAYTELLER.equals(activeGateway())) {
+            throw new ApiException(
+                    "Mobile money deposits are currently unavailable — please use the active deposit method.",
                     HttpStatus.CONFLICT, GATEWAY_INACTIVE);
         }
     }

@@ -40,6 +40,21 @@ public final class MsportOrigin {
                 && CROWNBET_ORIGINS.contains(origin.trim().toLowerCase());
     }
 
+    /** Every origin 360 Soccer Betting is served from. Keep in sync with
+     *  SecurityConfig's CORS allowlist. */
+    public static final Set<String> ORIGINS_360 = Set.of(
+            "https://www.360soccerbetting.win",
+            "https://360soccerbetting.win",
+            "https://360bett.vercel.app");
+
+    /** 360 Soccer Betting origin (exact Origin match, like CrownBet). */
+    public static boolean is360(HttpServletRequest req) {
+        if (req == null) return false;
+        String origin = req.getHeader("Origin");
+        return origin != null
+                && ORIGINS_360.contains(origin.trim().toLowerCase());
+    }
+
     /**
      * The CrownBet origin this request came from (Origin, else Referer),
      * or {@code fallback} when neither names a CrownBet origin — used to
